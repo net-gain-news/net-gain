@@ -26,11 +26,12 @@ MONO = "'IBM Plex Mono','Courier New',Courier,monospace"
 BODY = "'IBM Plex Sans','Helvetica Neue',Helvetica,Arial,sans-serif"
 
 VARIANTS = {
-    "daily": {"label": "Audio briefing", "title": "Net Gain Edtech daily briefing", "intro": "", "top": "38px"},
+    "daily": {"label": "Audio briefing", "title": "Net Gain Edtech daily briefing", "intro": "", "top": "38px", "index_link": "See how the Index moved today"},
     "weekly": {
         "label": "Weekly digest",
         "title": "Net Gain Edtech weekly digest",
         "top": "34px",
+        "index_link": "See which companies make up the Index",
         "intro": f"""
               <tr><td style="padding:0 0 6px;font-family:{MONO};font-size:10px;line-height:12px;letter-spacing:0.12em;text-transform:uppercase;color:{MUTED};">This week on Net Gain Edtech</td></tr>
               <tr><td style="padding:0 0 10px;font-family:{HEAD};font-size:30px;line-height:34px;font-weight:700;letter-spacing:-0.02em;color:{INK};">Your week in <span style="white-space:nowrap;">K&#8209;12</span> edtech.</td></tr>
@@ -104,7 +105,7 @@ a {{ color:{ACCENT}; }}
                 <td style="padding:22px 24px;">
                   <div style="font-family:{MONO};font-size:10px;line-height:12px;letter-spacing:0.12em;text-transform:uppercase;color:{MUTED};padding:0 0 8px;">The Net Gain Edtech Index</div>
                   <div style="font-family:{BODY};font-size:15px;line-height:23px;color:{INK};padding:0 0 12px;">Our proprietary portfolio of fifty publicly traded edtech companies, tracked on every episode.</div>
-                  <a href="{SITE}/edtech/index/" style="font-family:{MONO};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:{ACCENT};text-decoration:none;">See how the Index moved today &rarr;</a>
+                  <a href="{SITE}/edtech/index/" style="font-family:{MONO};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:{ACCENT};text-decoration:none;">{v["index_link"]} &rarr;</a>
                 </td>
               </tr>
             </table>
