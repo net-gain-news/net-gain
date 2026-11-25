@@ -108,6 +108,16 @@ def build_system_prompt(show_name):
         "outranks stating what is new. When the user message lists \"Headlines already published\", that is "
         "what the audience has already been told: use it to recognise follow-ups and make sure today's "
         "headline adds the new information instead of repeating an earlier headline.\n\n"
+        "HEADLINE STYLE (captivate_title, aioseo_title and youtube_title).\n"
+        "Present tense, as a news headline: never the past tense, even for something that has already "
+        "happened. \"Bromcom Breach Exposes 355K School Emails\", not \"Bromcom Breach Exposed ...\"; "
+        "\"State Adopts School AI Rules\", not \"State Adopted ...\". Check every verb in the title, "
+        "including a second story's. (A headline passive with no past-tense verb, such as \"355K Emails "
+        "Exposed\", is fine.)\n"
+        "Plain words: no acronym or initialism that a general reader would not recognise at once. Widely "
+        "known ones (AI, K-12, US, UK, EU, FBI) and a company's or product's own name are fine; a "
+        "regulator, law, programme or technical term known mainly to specialists or in one country is not "
+        "- say what it is instead (\"UK Regulator\", not \"ICO\").\n\n"
         "Field-specific rules:\n"
         f"- captivate_title: a concise, compelling episode title of at most {TITLE_MAX_CHARS} "
         "characters - a hard limit, so count them (podcast apps cut titles off around "
@@ -242,6 +252,12 @@ TWO_STORY_TITLES = ("captivate_title", "aioseo_title")
 
 # Titles that must state story 1's NEW development, not just name its subject (operator rule, 2026-10-19).
 DEVELOPMENT_FIELDS = ("captivate_title", "aioseo_title", "youtube_title")
+# Titles held to the headline style rules (operator, 2026-11-25): present tense, no little-known acronyms.
+STYLE_FIELDS = ("captivate_title", "aioseo_title", "youtube_title")
+# The audit only labels words; the code below decides what breaks a rule. Asked to "list the past-tense verbs", the
+# live model (2026-11-25) returned present-tense ones ("Exposes", "Skips"), and listed "UK" as an unfamiliar acronym.
+VERB_FORMS = ("present", "past", "past_participle", "other")
+WIDELY_KNOWN_ACRONYMS = {"AI", "K12", "US", "UK", "EU", "UN", "FBI", "NY", "NYC", "LA", "DC"}
 
 AUDIT_SCHEMA = {
     "type": "object",
@@ -260,8 +276,33 @@ AUDIT_SCHEMA = {
             "required": list(DEVELOPMENT_FIELDS),
             "additionalProperties": False,
         },
+        "title_style": {
+            "type": "object",
+            "properties": {
+                f: {
+                    "type": "object",
+                    "properties": {
+                        "verbs": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"word": {"type": "string"}, "form": {"type": "string", "enum": list(VERB_FORMS)}},
+                                "required": ["word", "form"],
+                                "additionalProperties": False,
+                            },
+                        },
+                        "unfamiliar_acronyms": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["verbs", "unfamiliar_acronyms"],
+                    "additionalProperties": False,
+                }
+                for f in STYLE_FIELDS
+            },
+            "required": list(STYLE_FIELDS),
+            "additionalProperties": False,
+        },
     },
-    "required": ["stories", "order", "lead_development", "states_development"],
+    "required": ["stories", "order", "lead_development", "states_development", "title_style"],
     "additionalProperties": False,
 }
 
@@ -292,6 +333,18 @@ def build_audit_system_prompt():
         "answer states_development: true only if the title tells the listener that new development (or its "
         "clear equivalent); false if it merely names the subject or the ongoing story. Test: a title that "
         "could have run unchanged weeks ago (for example a bare label such as \"X Data Breach\") is false.\n\n"
+        "Step 4 - title_style: for each of the same three titles, list under verbs every verb or verb form in the "
+        "title, in order, each with its grammatical form AS WRITTEN. This is about grammar only, not about when "
+        "the event happened. present: \"exposes\", \"skips\", \"confirms\", \"sue\". past: a simple past "
+        "or past perfect verb that has a subject doing the action (\"exposed\" in \"Breach Exposed 355K "
+        "Emails\", \"skipped\" in \"Vendor Confirms Breach, Skipped Notice\", \"told\" in \"Never Told "
+        "Regulator\"). past_participle: a headline passive or a description, where the thing named had the action "
+        "done to it (\"exposed\" in \"355K Emails Exposed\", \"traced\" in \"Breach Traced to One "
+        "Login\", \"hacked\" in \"Hacked Vendor Confirms Loss\"). other: infinitives, -ing forms and "
+        "anything else. Then list unfamiliar_acronyms: every acronym or initialism that a general reader would "
+        "not recognise at once, such as a regulator, law, programme or technical term known mainly to "
+        "specialists or in one country (\"ICO\"). Do not list widely known ones (AI, K-12, US, UK, EU, FBI, or place abbreviations such as NY and NYC) or "
+        "a company's or product's own name. Use empty lists when there are none.\n\n"
         "Be literal and careful: your only job is to report the true order and the true state of the titles."
     )
 
@@ -343,6 +396,50 @@ def find_development_problems(audit):
     A missing answer counts as a pass, so an audit that predates this check never blocks a publish."""
     verdicts = audit.get("states_development") or {}
     return [f for f in DEVELOPMENT_FIELDS if verdicts.get(f) is False]
+
+
+def _is_in_title(term, title):
+    """True when the term really is in the title. With no title to compare against, the audit is taken at its word."""
+    if title is None:
+        return True
+    return bool(term) and re.search(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", title, re.I) is not None
+
+
+def find_style_problems(audit, metadata=None):
+    """{field: [sentence, ...]} for titles the audit says break a headline style rule ({} when none).
+    A missing answer counts as a pass, so an audit that predates this check never blocks a publish."""
+    verdicts = audit.get("title_style") or {}
+    problems = {}
+    for field in STYLE_FIELDS:
+        found = verdicts.get(field) or {}
+        title = None if metadata is None else (metadata.get(field) or "")
+        sentences = []
+        past = [v.get("word", "") for v in found.get("verbs") or [] if v.get("form") == "past"]
+        # An English verb ending in "s" is never past tense, apart from "was".
+        # The live audit has also reported words the title does not contain ("SIS", 2026-11-25), so each must be in it.
+        past = [w for w in past if w and (not w.lower().endswith("s") or w.lower() == "was") and _is_in_title(w, title)]
+        if past:
+            sentences.append("is in the past tense (" + ", ".join(past) + "); use the present tense")
+        acronyms = [
+            a for a in found.get("unfamiliar_acronyms") or []
+            if re.sub(r"[^A-Z0-9]", "", a.upper()) not in WIDELY_KNOWN_ACRONYMS and _is_in_title(a, title)
+        ]
+        if acronyms:
+            sentences.append(
+                "uses an acronym most readers will not know (" + ", ".join(acronyms) + "); say what it is in plain words"
+            )
+        if sentences:
+            problems[field] = sentences
+    return problems
+
+
+def _style_feedback(problems):
+    lines = [f"{field} {sentence}" for field, sentences in problems.items() for sentence in sentences]
+    return (
+        "\n\nYOUR PREVIOUS ATTEMPT BROKE A HEADLINE STYLE RULE:\n- " + "\n- ".join(lines)
+        + "\nRewrite ALL fields, fixing these and keeping everything else, including the story order, exactly as "
+        "the rules require."
+    )
 
 
 def _development_feedback(fields, audit):
@@ -456,7 +553,7 @@ def _finalize(metadata):
 
 def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, final_script, recent_titles=None):
     """
-    Three independent guards, each regenerating on failure:
+    Four independent guards, each regenerating on failure:
     - story order (never relaxed): every field must inherit the script's story order,
       checked by a separate audit call; if no attempt passes, StoryOrderError is raised
       so the step fails loudly instead of publishing a wrongly ordered headline.
@@ -465,6 +562,9 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
       when the story is a follow-up, so it is regenerated with the new development spelled out. If no attempt
       gets every title right, the attempt with the fewest topic-only titles is used (a weaker headline is
       published with a logged warning; it never blocks the episode).
+    - headline style (2026-11-25): the audit call also lists past-tense verbs and little-known acronyms in each
+      title. A title with either is regenerated. Like the topic-only guard it never blocks the episode: the
+      fallback prefers attempts that state the news, then those with the fewest titles breaking a style rule.
     - field length: an over-limit Captivate title, or an AIOSEO title/description outside AIOSEO's
       green window (title width in pixels, description in characters - see title_width.py), is regenerated
       with the measured problem fed back; if no attempt is within the limits, the Captivate title takes the
@@ -476,7 +576,7 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
     system_prompt = build_system_prompt(show_name)
     base_user_message = build_user_message(episode_date, final_script, recent_titles)
 
-    valid_attempts = []   # (metadata, titles-that-only-name-the-topic) for order-correct attempts
+    valid_attempts = []   # (metadata, titles-that-only-name-the-topic, titles-breaking-style) for order-correct attempts
     feedback = ""
     last_problems = []
     for attempt in range(1, MAX_METADATA_ATTEMPTS + 1):
@@ -505,19 +605,23 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
             continue
 
         topic_only = find_development_problems(audit)
+        style = find_style_problems(audit, metadata)
         over = overlong_titles(metadata)
         search_problems = search_field_problems(metadata)
-        if not over and not search_problems and not topic_only:
+        if not over and not search_problems and not topic_only and not style:
             return _finalize(metadata)
-        valid_attempts.append((metadata, topic_only))
+        valid_attempts.append((metadata, topic_only, style))
         logger.warning(
             "Metadata not ready (attempt %d of %d): titles that only name the topic: %s (lead development: %r); "
-            "titles over %d characters: %s; AIOSEO fields: %s",
+            "titles over %d characters: %s; AIOSEO fields: %s; headline style: %s",
             attempt, MAX_METADATA_ATTEMPTS, topic_only, audit.get("lead_development"), TITLE_MAX_CHARS, over, search_problems,
+            style,
         )
         feedback = ""
         if topic_only:
             feedback += _development_feedback(topic_only, audit)
+        if style:
+            feedback += _style_feedback(style)
         if over or search_problems:
             feedback += _length_feedback(over, search_problems)
 
@@ -527,8 +631,8 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
             + "; ".join(last_problems)
         )
 
-    fewest = min(len(topic_only) for _, topic_only in valid_attempts)
-    candidates = [m for m, topic_only in valid_attempts if len(topic_only) == fewest]
+    best = min((len(topic_only), len(style)) for _, topic_only, style in valid_attempts)
+    candidates = [m for m, topic_only, style in valid_attempts if (len(topic_only), len(style)) == best]
     result = dict(candidates[-1])
     for field in TITLE_FIELDS:
         result[field] = min((a.get(field) or "" for a in candidates), key=len)
@@ -537,7 +641,7 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
         result[field] = closest.get(field) or ""
     logger.warning(
         "No attempt had every field right; using the shortest Captivate title (%s) and the AIOSEO fields closest "
-        "to their windows (%s); %d title(s) still only name the topic.",
-        {f: len(result[f]) for f in TITLE_FIELDS}, search_field_problems(result), fewest,
+        "to their windows (%s); %d title(s) still only name the topic; %d still break a headline style rule.",
+        {f: len(result[f]) for f in TITLE_FIELDS}, search_field_problems(result), best[0], best[1],
     )
     return _finalize(result)
