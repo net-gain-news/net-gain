@@ -129,10 +129,10 @@ class Net_Gain_Dashboard_Page {
 		?>
 		<span class="ng-episode-links">
 			<?php if ( Net_Gain_REST_Permissions::can_manage_episode( $episode['id'] ) ) : ?>
-				<a href="<?php echo esc_url( $settings_url ); ?>" target="_blank" rel="noopener">Open episode settings</a>
+				<a href="<?php echo esc_url( $settings_url ); ?>" target="_blank" rel="noopener">Episode settings</a>
 			<?php endif; ?>
 			<?php if ( $content_url ) : ?>
-				<a href="<?php echo esc_url( $content_url ); ?>" target="_blank" rel="noopener">Open episode content</a>
+				<a href="<?php echo esc_url( $content_url ); ?>" target="_blank" rel="noopener">Episode content</a>
 			<?php elseif ( ! $content ) : ?>
 				<span class="ng-episode-links-none">No episode content until the website page is published.</span>
 			<?php endif; ?>
