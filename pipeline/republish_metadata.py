@@ -19,10 +19,10 @@ import time
 import anthropic
 
 import youtube_client as yt
-from captivate_client import CaptivateClient, episode_update_payload
-from captivate_mode import is_manual
+from captivate_client import CaptivateClient, episode_update_payload, secure_show_ad_slots
 from config import load_config
 from metadata_generation import generate_metadata_for_episode
+from notify import notify_failure
 from signature_strip import refresh_signature_strip
 from tick import (
     anthropic_generate,
@@ -49,8 +49,9 @@ def _unwrap(response):
     return episode[0] if isinstance(episode, list) else episode
 
 
-def push_to_captivate(captivate, show, meta):
-    """Updates the title and show notes of the existing Captivate episode; every other field is resent unchanged."""
+def push_to_captivate(captivate, show, meta, config=None):
+    """Updates the title and show notes of the existing Captivate episode; every other field is resent unchanged. Then
+    checks the ad slots (an update has added unwanted slots before) and adds the post-roll if there is none."""
     cap_id = (meta.get("ng_url_captivate") or "").rsplit("/", 1)[-1]
     if not cap_id:
         return "skipped (not on Captivate)"
@@ -70,7 +71,13 @@ def push_to_captivate(captivate, show, meta):
         problems.append(f"title is {after.get('title')!r}, expected {payload['title']!r}")
     if problems:
         raise RuntimeError("Captivate update did not come back as expected: " + "; ".join(problems))
-    return f"title now {after['title']!r}"
+    outcome = f"title now {after['title']!r}"
+    slot_problems = secure_show_ad_slots(captivate, show["captivate_show_id"], cap_id)
+    if slot_problems:
+        warning = f"AD SLOT PROBLEM: {'; '.join(slot_problems)}"
+        notify_failure(config or {}, show.get("name", ""), "captivate_ad_slots", f"After updating Captivate episode {cap_id}: {warning}")
+        outcome += f" - {warning}"
+    return outcome
 
 
 def push_to_website(wp, episode_id, aioseo_title, rename=True):
@@ -159,12 +166,8 @@ def main(argv):
     generate_metadata(wp, client, show, args.episode_id, force=True)
     meta = wp.get_episode(args.episode_id).get("meta", {})
     print("stored titles:", meta["ng_meta_captivate_title"], "|", meta["ng_meta_aioseo_title"], "|", meta["ng_meta_youtube_title"])
-    if is_manual(config, show) and "captivate" not in args.skip:
-        print("captivate -> SKIPPED: this show is posted to Captivate by hand (an update through the API adds a second ad slot). "
-              "Change the title and notes in the Captivate dashboard.")
-        args.skip = list(args.skip) + ["captivate"]
     steps = [
-        ("captivate", lambda: push_to_captivate(CaptivateClient(config["CAPTIVATE_USER_ID"], config["CAPTIVATE_API_TOKEN"]), show, meta)),
+        ("captivate", lambda: push_to_captivate(CaptivateClient(config["CAPTIVATE_USER_ID"], config["CAPTIVATE_API_TOKEN"]), show, meta, config)),
         ("website", lambda: push_to_website(wp, args.episode_id, meta["ng_meta_aioseo_title"], rename=not args.keep_slug)),
     ]
     results = {}

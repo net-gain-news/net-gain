@@ -5,8 +5,9 @@ Operator tool: run ONE step of one episode on request, through the same code the
 
     images     render the episode's three graphics again (replaces the stored ones)
     metadata   generate the titles, notes and descriptions again (leaves SEO fields an editor wrote by hand alone)
-    captivate  publish to Captivate; if the episode is already on Captivate, update its title and notes there instead,
-               never create a second episode (to swap the audio, use "Replace audio")
+    captivate  publish to Captivate; if the episode is already live there, update its title and notes instead; if an
+               earlier attempt created it but did not finish, finish that one. Never creates a second episode (to swap
+               the audio, use "Replace audio")
     website    publish or refresh the episode's page, then the signature strip once Captivate is live too. Refuses when an
                editor has hand-edited the page's SEO fields, since a re-publish would put the generated ones back
                (--override-hand-edits accepts that)
@@ -26,7 +27,6 @@ import anthropic
 
 import tick
 from captivate_client import CaptivateClient
-from captivate_mode import is_manual
 from config import load_config
 from image_generation import build_vertex_client
 from republish_metadata import push_to_captivate
@@ -79,14 +79,10 @@ def run_step(step, wp, client, config, show, episode_id, make_captivate, make_ve
         tick.generate_metadata(wp, client, show, episode_id, force=True)
 
     elif step == "captivate":
-        if meta.get("ng_url_captivate") and is_manual(config, show):
-            raise StepRefused(
-                "Captivate episodes for this show are posted by hand, and an update through the API adds a second ad slot. "
-                "Change the title or notes in the Captivate dashboard."
-            )
-        if meta.get("ng_url_captivate"):
+        published = (episode["step_status"].get("captivate_published") or {}).get("status") in ("done", "degraded")
+        if meta.get("ng_url_captivate") and published:
             captivate = make_captivate()
-            outcome = push_to_captivate(captivate, show, meta)
+            outcome = push_to_captivate(captivate, show, meta, config)
             return f"already on Captivate - updated in place: {outcome}"
         tick.publish_episode_to_captivate(wp, client, make_captivate(), config, show, episode)
 

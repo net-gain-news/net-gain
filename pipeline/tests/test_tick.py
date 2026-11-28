@@ -263,7 +263,8 @@ class CaptivateDateZoneTests(unittest.TestCase):
         # (Pacific standard time, UTC-8). 05:00 - the server's own Vancouver rules - made episodes 31 and 32 an hour late.
         show = {"publish_mode": "scheduled", "publish_time": "07:00", "publish_timezone": "America/New_York"}
         finalization = {"finalized_at": "2026-11-03 21:38:00"}
-        self.assertEqual(compute_captivate_date_field(show, finalization), "2026-11-04 04:00:00")
+        before = datetime(2026, 11, 3, 22, 0, tzinfo=timezone.utc)
+        self.assertEqual(compute_captivate_date_field(show, finalization, now=before), "2026-11-04 04:00:00")
 
     def test_nothing_is_created_on_captivate_when_the_zone_check_fails(self):
         from captivate_client import CaptivateError
@@ -289,7 +290,7 @@ class ComputeCaptivateDateFieldTests(unittest.TestCase):
     a live episode came back from Captivate as "scheduled" for the next day
     when it should have gone live immediately."""
 
-    def test_immediate_mode_produces_pacific_wall_clock_close_to_now(self):
+    def test_immediate_mode_produces_pacific_wall_clock_two_minutes_ahead(self):
         show = {"publish_mode": "immediate"}
         finalization = {}
 
@@ -298,14 +299,14 @@ class ComputeCaptivateDateFieldTests(unittest.TestCase):
         parsed_as_pacific = datetime.strptime(date_field, "%Y-%m-%d %H:%M:%S").replace(
             tzinfo=CAPTIVATE_ACCOUNT_TIMEZONE
         )
-        delta = datetime.now(timezone.utc) - parsed_as_pacific.astimezone(timezone.utc)
-        # Should read as ~2 minutes in the past (the confirmed buffer) when
+        delta = parsed_as_pacific.astimezone(timezone.utc) - datetime.now(timezone.utc)
+        # Should read as ~2 minutes ahead (time to save the ad slot) when
         # interpreted as Pacific time - a wide but decisive tolerance window
         # that would fail hard if the field were mislabeled as UTC instead
-        # (which would show as ~7 hours in the future, a negative delta here).
+        # (which would show as ~7 hours out).
         self.assertTrue(
-            timedelta(minutes=0) < delta < timedelta(minutes=10),
-            f"Expected ~2 minutes in the past when read as Pacific time, got a "
+            timedelta(minutes=1) < delta < timedelta(minutes=3),
+            f"Expected ~2 minutes ahead when read as Pacific time, got a "
             f"delta of {delta} - the field is likely mislabeled as the wrong timezone.",
         )
 
@@ -315,7 +316,7 @@ class ComputeCaptivateDateFieldTests(unittest.TestCase):
         show = {"publish_mode": "scheduled", "publish_timezone": "America/New_York", "publish_time": "07:00"}
         finalization = {"finalized_at": _gmt_mysql(finalized_at)}
 
-        date_field = compute_captivate_date_field(show, finalization)
+        date_field = compute_captivate_date_field(show, finalization, now=datetime(2026, 9, 7, 9, 0, tzinfo=timezone.utc))
 
         # Target: 07:00 EDT same day (finalized before it) = 11:00 UTC = 04:00 PDT.
         self.assertEqual(date_field, "2026-09-07 04:00:00")

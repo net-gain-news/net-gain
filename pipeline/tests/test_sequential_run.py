@@ -4,6 +4,7 @@ step seeing what the one before it just did, instead of one step per five-minute
 """
 import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -104,6 +105,8 @@ class OnePassChainTests(unittest.TestCase):
              patch.object(tick, "verify_website_publish", side_effect=website_verified), \
              patch.object(tick, "refresh_signature_strip", side_effect=strip), \
              patch.object(tick, "notify_failure"), \
+             patch.object(tick.alert_memory, "DEFAULT_PATH", os.path.join(tempfile.mkdtemp(), "alerts.json")), \
+             patch.object(tick, "check_new_episode_ad_slots"), \
              patch.object(tick, "process_index_refresh"), \
              patch.object(tick, "process_script_generation"), \
              patch.object(tick, "process_photo_tagging"), \
@@ -120,13 +123,13 @@ class OnePassChainTests(unittest.TestCase):
         self.assertEqual(wp.steps["captivate_published"]["status"], "done")
         self.assertEqual(wp.steps["website_published"]["status"], "done")
 
-    def test_the_strip_waits_when_captivate_fails_and_the_website_still_publishes(self):
+    def test_the_website_and_the_strip_wait_when_captivate_fails(self):
         wp = FakeWP(UPLOADED)
         order = self._run(wp, _show(wp), captivate_side_effect=RuntimeError("Captivate down"))
 
-        self.assertEqual(order, ["images", "captivate", "website"])
+        self.assertEqual(order, ["images", "captivate"])
         self.assertEqual(wp.steps["captivate_published"]["status"], "failed")
-        self.assertEqual(wp.steps["website_published"]["status"], "done")
+        self.assertEqual(wp.steps["website_published"]["status"], "pending")
 
     def test_nothing_publishes_without_an_upload(self):
         wp = FakeWP(dict(UPLOADED, audio_received="pending"), finalization={"state": "pending"})

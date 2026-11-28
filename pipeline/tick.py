@@ -30,7 +30,6 @@ import logging
 import sys
 import tempfile
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -49,10 +48,9 @@ from audio_conversion import convert_to_captivate_bitrate
 import alert_memory
 from audio_replacement import captivate_episode_id, process_audio_replacements
 from captivate_client import (
-    CAPTIVATE_ACCOUNT_TIMEZONE, CaptivateClient, CaptivateError, dashboard_post_roll_slots, slot_problems, v2_post_roll_count,
+    CAPTIVATE_ACCOUNT_TIMEZONE, CaptivateClient, extract_episodes, find_existing_episode, secure_show_ad_slots,
+    slot_problems, unwrap_episode, v2_post_roll_count,
 )
-import captivate_handoff
-from captivate_mode import MANUAL_WAIT_NOTE, is_manual, waiting_for_operator
 from config import ConfigError, load_config
 from kit_client import KitClient, KitError
 from linkedin_client import LinkedInClient, LinkedInError
@@ -296,7 +294,34 @@ def process_image_rendering(wp, client, vertex_client, config, show):
     return acted
 
 
-def captivate_publish_due(show, episode):
+# A Captivate publish that fails is tried again by itself, a few times and no more. A retry never creates a second episode:
+# publish_to_captivate() picks up the one an earlier attempt created.
+MAX_CAPTIVATE_ATTEMPTS = 3
+CAPTIVATE_RETRY_MINUTES = 2
+
+
+def _captivate_failure_key(episode_id, number):
+    return f"captivate-failure:{episode_id}:{number}"
+
+
+def captivate_failures(episode_id, memory=None):
+    memory = memory or alert_memory
+    return sum(1 for n in range(1, MAX_CAPTIVATE_ATTEMPTS + 1) if memory.already_sent(_captivate_failure_key(episode_id, n)))
+
+
+def record_captivate_failure(episode_id, memory=None):
+    """Counts one more failed attempt and returns the new count. Never raises."""
+    memory = memory or alert_memory
+    number = min(captivate_failures(episode_id, memory) + 1, MAX_CAPTIVATE_ATTEMPTS)
+    try:
+        memory.mark_sent(_captivate_failure_key(episode_id, number))
+    except OSError:
+        logger.exception("Could not remember that a Captivate attempt failed for episode %s.", episode_id)
+    return number
+
+
+def captivate_publish_due(show, episode, memory=None, now=None):
+    now = now or datetime.now(timezone.utc)
     finalization = episode.get("finalization") or {}
     if finalization.get("state") != "finalized":
         return False
@@ -325,7 +350,14 @@ def captivate_publish_due(show, episode):
     if current in ("done", "degraded") and not any(a.get("force") for a in pending):
         return False
 
-    return datetime.now(timezone.utc) >= compute_target_publish_moment(show, finalization)
+    if current == "failed" and not pending:    # an automatic retry; a "run it again" request is always honoured
+        if captivate_failures(episode["id"], memory) >= MAX_CAPTIVATE_ATTEMPTS:
+            return False
+        failed_at = _parse_site_local_at(step_status["captivate_published"].get("at"), show_zone(show, "site_timezone"))
+        if failed_at and now < failed_at + timedelta(minutes=CAPTIVATE_RETRY_MINUTES):
+            return False
+
+    return now >= compute_target_publish_moment(show, finalization)
 
 
 RECENT_HEADLINES_LIMIT = 14
@@ -424,7 +456,25 @@ def append_notes_footer(notes, footer):
     return notes.rstrip() + ("\n" if notes.strip() else "") + footer
 
 
-def compute_captivate_date_field(show, finalization):
+# How far ahead of its creation an episode is dated, so its ad slot is saved before listeners can reach it. The slot
+# step normally takes seconds and gives up after about a minute (captivate_client.SLOT_ATTEMPT_WAITS).
+CAPTIVATE_LEAD_SECONDS = 120
+# How long past the publish time to keep waiting for Captivate to show the episode as Published.
+LIVE_WAIT_AFTER_RELEASE_SECONDS = 240
+LIVE_POLL_SECONDS = 10
+
+
+def compute_captivate_release_moment(show, finalization, now=None):
+    """When the new Captivate episode goes live: its target publish moment, but never sooner than the lead from now."""
+    now = now or datetime.now(timezone.utc)
+    return max(compute_target_publish_moment(show, finalization), now + timedelta(seconds=CAPTIVATE_LEAD_SECONDS))
+
+
+def _captivate_date(moment):
+    return moment.astimezone(CAPTIVATE_ACCOUNT_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def compute_captivate_date_field(show, finalization, now=None):
     """
     Isolated from publish_to_captivate() purely so this can be unit-tested
     without a live wp/captivate client - the timezone bug this fixes (2026-
@@ -432,27 +482,47 @@ def compute_captivate_date_field(show, finalization):
     misinterpretation, not an outright error) to warrant a real regression
     test, not just a code comment.
     """
-    target_moment = compute_target_publish_moment(show, finalization)
-    if (show.get("publish_mode") or "immediate") != "scheduled":
-        # 2-minute buffer, matching the prototype's proven value exactly - avoids
-        # any ambiguity from clock skew between this script and Captivate's
-        # server landing exactly on "now" (SPEC Section 6.1: "a past value
-        # publishes immediately").
-        target_moment = datetime.now(timezone.utc) - timedelta(minutes=2)
-    return target_moment.astimezone(CAPTIVATE_ACCOUNT_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+    return _captivate_date(compute_captivate_release_moment(show, finalization, now))
 
 
-def publish_to_captivate(wp, captivate, show, episode_id, finalization):
-    captivate_show_id = show.get("captivate_show_id")
-    if not captivate_show_id:
-        raise RuntimeError(f"Show '{show['name']}' has no Captivate show connected yet.")
+def secure_ad_slots(captivate, config, show, cap_id):
+    """Adds the episode's ad slot before it goes live. A failure is alerted at once and never holds the episode back. Never raises."""
+    problems = secure_show_ad_slots(captivate, show["captivate_show_id"], cap_id)
+    if problems:
+        notify_failure(
+            config or {}, show["name"], "captivate_ad_slots",
+            f"Captivate episode {cap_id} does not have the right ad slot: {'; '.join(problems)}. The pipeline is publishing it "
+            "anyway so the news is not held up. Unless this is fixed it will play without campaign ads. The slots are checked "
+            "again once it is live.",
+        )
+    return not problems
 
-    captivate.ensure_authenticated()
-    captivate.verify_account_timezone(captivate_show_id)    # before anything is created; see captivate_client.CAPTIVATE_ACCOUNT_TIMEZONE
 
-    episode = wp.get_episode(episode_id)
-    meta = episode.get("meta", {})
+def wait_until_live(captivate, cap_id, release, sleep=None, clock=None):
+    """Waits for Captivate to show the episode as Published and returns it; raises if it has not by a few minutes past `release`."""
+    sleep = sleep or time.sleep
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    deadline = release + timedelta(seconds=LIVE_WAIT_AFTER_RELEASE_SECONDS)
+    while True:
+        status = None
+        try:
+            record = unwrap_episode(captivate.get_episode(cap_id))
+            status = record.get("status")
+            if status == "Published":
+                return record
+        except Exception:
+            logger.warning("Could not read Captivate episode %s while waiting for it to go live.", cap_id, exc_info=True)
+        if clock() >= deadline:
+            raise RuntimeError(
+                f"Captivate still shows episode {cap_id} as {status or 'unreadable'} "
+                f"{LIVE_WAIT_AFTER_RELEASE_SECONDS // 60} minutes after it should have gone live."
+            )
+        sleep(LIVE_POLL_SECONDS)
 
+
+def create_captivate_episode(wp, captivate, show, episode_id, meta, title, finalization):
+    """Uploads the audio, creates the episode dated a little ahead, and saves its address at once. Returns (id, number, release)."""
+    captivate_show_id = show["captivate_show_id"]
     audio_id = meta.get("ng_audio_attachment_id")
     if not audio_id:
         raise RuntimeError("No audio attached to this episode yet.")
@@ -473,73 +543,84 @@ def publish_to_captivate(wp, captivate, show, episode_id, finalization):
     filename = Path(audio_url.rsplit("/", 1)[-1] or "episode.mp3").stem + ".mp3"
     media_id = captivate.upload_media(captivate_show_id, audio_bytes, filename)
 
-    date_field = compute_captivate_date_field(show, finalization)
-
-    title = meta.get("ng_meta_captivate_title") or episode.get("title", {}).get("rendered", "")
     episode_number = captivate.get_next_episode_number(captivate_show_id)
+    release = compute_captivate_release_moment(show, finalization)    # worked out after the upload, so the lead is not spent on it
+    date_field = _captivate_date(release)
     payload = {
         "shows_id": captivate_show_id,
         "title": title,
         "shownotes": append_notes_footer(meta.get("ng_meta_captivate_notes", ""), show.get("captivate_notes_footer")),
         "media_id": media_id,
         "date": date_field,
-        "status": "Published",
+        "status": "Published",    # with a date still ahead, Captivate holds it as Scheduled until then
         "episode_number": episode_number,
     }
     image_id = meta.get("ng_image_square_id")
     if image_id:
         payload["episode_art"] = wp.get_attachment_url(image_id, original=True)    # the 3000 px file, not WordPress's 2560 px "-scaled" copy
 
-    # Ad slots (2026-11-10): ask for the one dynamic post-roll the campaign needs, the way Captivate's own dashboard creates an
-    # episode on a v2 show. Without this Captivate made a static house-ad slot (episodes 30-35) that the campaign never fills.
-    # If Captivate rejects the request because of the slot data (a 4xx), the episode is created the old way instead so the
-    # publish is never blocked by this experiment; check_new_episode_ad_slots() then reports what the episode actually got.
-    slot_count = v2_post_roll_count(captivate.get_show(captivate_show_id))
-    if slot_count:
-        payload["slots"] = dashboard_post_roll_slots(captivate_show_id, media_id, slot_count, str(uuid.uuid4()))
-        payload["dashboard"] = True
-    try:
-        created = captivate.create_episode(payload)
-    except CaptivateError as exc:
-        if "slots" not in payload or not exc.status_code or not 400 <= exc.status_code < 500:
-            raise
-        logger.warning("Captivate rejected the slot data on episode creation (%s); creating the episode without it.", exc)
-        payload.pop("slots")
-        payload.pop("dashboard", None)
-        created = captivate.create_episode(payload)
+    created = captivate.create_episode(payload)
     new_episode_id = created.get("id") or (created.get("episode") or {}).get("id")
     if not new_episode_id:
         raise RuntimeError(f"Captivate did not return an episode id from creation: {created}")
+    _save_captivate_address(wp, episode_id, new_episode_id)    # first, so that nothing that fails later can lead to a second episode
+    logger.info("Captivate episode %s created (sent date=%s as %s).", new_episode_id, date_field, CAPTIVATE_ACCOUNT_TIMEZONE.key)
+    return new_episode_id, episode_number, release
+
+
+def _save_captivate_address(wp, episode_id, cap_id):
+    # Captivate's episode object (confirmed directly via GET /shows/{id}/episodes,
+    # 2026-09-19) has no "link"/"url" field at all. The public embed URL has to be
+    # built from the episode's own id instead, same pattern the website theme's
+    # show-level /latest/ fallback already uses successfully:
+    # https://player.captivate.fm/episode/{EPISODE_ID}.
+    wp.update_episode_meta(episode_id, {"ng_url_captivate": f"https://player.captivate.fm/episode/{cap_id}"})
+
+
+def publish_to_captivate(wp, captivate, show, episode_id, finalization, config=None):
+    """
+    Puts one episode live on Captivate with its ad slot and returns its episode number. Safe to run again after any
+    failure: an episode an earlier attempt created is picked up and finished, never created a second time.
+    """
+    captivate_show_id = show.get("captivate_show_id")
+    if not captivate_show_id:
+        raise RuntimeError(f"Show '{show['name']}' has no Captivate show connected yet.")
+
+    captivate.ensure_authenticated()
+    captivate.verify_account_timezone(captivate_show_id)    # before anything is created; see captivate_client.CAPTIVATE_ACCOUNT_TIMEZONE
+
+    episode = wp.get_episode(episode_id)
+    meta = episode.get("meta", {})
+    title = meta.get("ng_meta_captivate_title") or episode.get("title", {}).get("rendered", "")
+
+    cap_id = captivate_episode_id(meta)
+    if not cap_id:
+        cap_id = find_existing_episode(extract_episodes(captivate.list_episodes(captivate_show_id)), title, datetime.now(timezone.utc))
+        if cap_id:
+            _save_captivate_address(wp, episode_id, cap_id)
+    created_now = not cap_id
+    if created_now:
+        cap_id, episode_number, release = create_captivate_episode(wp, captivate, show, episode_id, meta, title, finalization)
+    else:
+        logger.info("Episode %s is already on Captivate as %s; finishing that one.", episode_id, cap_id)
+        release = datetime.now(timezone.utc) + timedelta(seconds=CAPTIVATE_LEAD_SECONDS)
+
+    # The ad slot comes first: it has to be saved before the publish time, and nothing below may delay it.
+    secure_ad_slots(captivate, config, show, cap_id)
 
     # Full end-to-end verification (Section 6.1 & 9): re-fetch and confirm, rather
     # than trusting the create call's own success response alone.
-    verification = captivate.get_episode(new_episode_id)
-    record = verification.get("episode", verification) if isinstance(verification, dict) else {}
-    if isinstance(record, list):
-        record = record[0] if record else {}
-    logger.info(
-        "Captivate episode %s created: status=%s, published_date=%s (sent date=%s as %s).",
-        new_episode_id, record.get("status"), record.get("published_date"), date_field, CAPTIVATE_ACCOUNT_TIMEZONE.key,
-    )
-    verified_title = verification.get("title") or (verification.get("episode") or {}).get("title")
-    if verified_title != title:
+    record = unwrap_episode(captivate.get_episode(cap_id))
+    if created_now and record.get("title") != title:
         raise RuntimeError(
-            f"Verification failed: re-fetched Captivate episode title {verified_title!r} "
+            f"Verification failed: re-fetched Captivate episode title {record.get('title')!r} "
             f"does not match what was sent {title!r}."
         )
 
-    # Captivate's episode object (confirmed directly via GET /shows/{id}/episodes,
-    # 2026-09-19) has no "link"/"url" field at all - id, shows_id, media_id, title,
-    # itunes_title, published_date, guid, status, episode_art, shownotes, nothing
-    # else. The public embed URL has to be built from the episode's own id instead,
-    # same pattern the website theme's show-level /latest/ fallback already uses
-    # successfully: https://player.captivate.fm/episode/{EPISODE_ID}. The previous
-    # verification.get("link") always silently resolved to "" - no exception, so
-    # every episode published clean in the log while writing an empty URL.
-    public_url = f"https://player.captivate.fm/episode/{new_episode_id}"
-    wp.update_episode_meta(episode_id, {"ng_url_captivate": public_url})
-    record_audio_seconds(wp, captivate, episode_id, new_episode_id)
-    return episode_number
+    record = wait_until_live(captivate, cap_id, release)
+    logger.info("Captivate episode %s is live (published_date=%s).", cap_id, record.get("published_date"))
+    record_audio_seconds(wp, captivate, episode_id, cap_id)
+    return episode_number if created_now else record.get("episode_number")
 
 
 def record_audio_seconds(wp, captivate, episode_id, captivate_episode_id, wait_seconds=0, sleep=time.sleep):
@@ -558,6 +639,9 @@ def record_audio_seconds(wp, captivate, episode_id, captivate_episode_id, wait_s
     `amie_status` alone cannot tell the two apart; the processed copy exists once `original_media_id` is set, so a read
     counts only then. The length is truncated, not rounded, to match what Captivate and its player display (299.99 s
     reads 4:59).
+
+    2026-11-27: an episode with dynamic ad slots gets no processed copy (the ads are inserted as each listener plays it), so
+    its length is the upload's and nothing calls this with a wait. `wait_seconds` is only for a show with a stitched-in ad.
     """
     deadline = time.monotonic() + max(0, wait_seconds)
     seconds, ready = 0, False
@@ -576,7 +660,7 @@ def record_audio_seconds(wp, captivate, episode_id, captivate_episode_id, wait_s
         if ready or time.monotonic() >= deadline:
             break
         sleep(10)
-    if not ready:
+    if not ready and wait_seconds:
         logger.warning("Captivate episode %s was still processing after %ds; recording its provisional length of %ds.", captivate_episode_id, wait_seconds, seconds)
     if seconds > 0:
         wp.update_episode_meta(episode_id, {"ng_audio_seconds": seconds})
@@ -603,32 +687,23 @@ def refresh_strip_when_live(wp, show, episode_id):
         logger.exception("Signature strip check failed for episode %s (ignored).", episode_id)
 
 
-def check_new_episode_ad_slots(wp, captivate, config, show, episode_id, by_hand=False):
+def check_new_episode_ad_slots(wp, captivate, config, show, episode_id):
     """
-    Reads back the ad slots Captivate gave a just-created episode and alerts the operator when they are not what its campaign
-    needs (one dynamic post-roll with the show's default number of positions). Captivate's API has made a static house-ad slot on
-    every episode since the show moved to its v2 ad system (episodes 30-35, 2026-11-03 .. 2026-11-10), and nothing said so: the
-    episode simply played no campaign ads. Never raises and never writes to Captivate. Returns True when the slots are right (or
-    the show is not on the v2 system, so nothing is expected), False otherwise.
+    Reads back the saved ad slots once an episode is live and alerts the operator when they are not what its campaign
+    needs (one dynamic post-roll with the show's default number of positions). Without this an episode just plays no
+    campaign ads and every step still reads green. It cannot hear whether an ad plays. Never raises and never writes to
+    Captivate. Returns True when the slots are right (or the show is not on the v2 system), False otherwise.
     """
     try:
         expected = v2_post_roll_count(captivate.get_show(show["captivate_show_id"]))
         if not expected:
             return True
         cap_id = captivate_episode_id(wp.get_episode(episode_id).get("meta", {}))
-        record = captivate.get_episode(cap_id)
-        record = record.get("episode", record) if isinstance(record, dict) else {}
-        if isinstance(record, list):
-            record = record[0] if record else {}
+        record = unwrap_episode(captivate.get_episode(cap_id))
         slots = captivate.get_media_slots(record["media_id"])
         problems = slot_problems(slots, expected)
         if not problems:
             logger.info("Captivate episode %s has the expected ad slots (one dynamic post-roll, %s positions).", cap_id, expected)
-            if by_hand:
-                send_notice(config, f"Net Gain Studio: the episode you posted in Captivate has the right ad slots ({show['name']})",
-                            f"Captivate episode {cap_id} has one dynamic post-roll with {expected} ad positions and no ad attached by hand, "
-                            "which is what the campaign fills. The pipeline has taken the episode over and is carrying on with the website, "
-                            "YouTube and the email.")
             return True
         found = "; ".join(
             f"{s.get('type')}-roll {s.get('slot_type')} (positions {s.get('total_ad_slots')}, attached ads {len(s.get('subSlots') or [])})"
@@ -636,9 +711,9 @@ def check_new_episode_ad_slots(wp, captivate, config, show, episode_id, by_hand=
         ) or "none"
         notify_failure(
             config, show["name"], "captivate_ad_slots",
-            f"Captivate episode {cap_id} " + ("was posted by hand" if by_hand else "was created") + ", but its ad slots are not what the campaign needs: " + "; ".join(problems) +
+            f"Captivate episode {cap_id} is live, but its saved ad slots are not what the campaign needs: " + "; ".join(problems) +
             f". Slots found: {found}. The campaign needs one dynamic post-roll with {expected} positions. Until this is fixed "
-            "the campaign will not play ads on this episode, and the dashboard's Bulk Ad Editor will refuse to change it.",
+            "the campaign will not play ads on this episode.",
         )
         return False
     except Exception as exc:
@@ -650,192 +725,18 @@ def check_new_episode_ad_slots(wp, captivate, config, show, episode_id, by_hand=
         return False
 
 
-# --- Manual posting to Captivate (captivate_mode.py) ------------------------------------------------------------------------
-# For a show on manual posting the pipeline does not create the Captivate episode. It prepares everything, emails the operator,
-# and then looks in Captivate every minute for the episode they posted; when it appears, the rest of the chain (website,
-# YouTube, the email) carries on exactly as it does after an automatic publish. The step shows "in progress" with a note while it
-# waits, so no new status and no plugin change are needed.
-
-HANDOFF_FAILED_NOTE = "The Captivate hand-off could not be prepared:"
-HANDOFF_REMINDERS = ((15, "late"), (60, "late2"))      # minutes after the hand-off at which the operator is nudged
-
-
-def pending_captivate_actions(show):
-    return [a for a in show.get("pending_actions", []) or [] if a.get("action") == "publish_captivate" and a.get("status") == "pending"]
-
-
-def prepare_captivate_handoff(wp, captivate, config, show, episode_id, finalization):
-    """Everything the operator needs to post one episode by hand, with the 192 kbps CBR audio stored where they can download it."""
-    captivate_show_id = show.get("captivate_show_id")
-    if not captivate_show_id:
-        raise RuntimeError(f"Show '{show['name']}' has no Captivate show connected yet.")
-    captivate.ensure_authenticated()
-    captivate.verify_account_timezone(captivate_show_id)
-
-    meta = wp.get_episode(episode_id).get("meta", {})
-    audio_id = meta.get("ng_audio_attachment_id")
-    if not audio_id:
-        raise RuntimeError("No audio attached to this episode yet.")
-    audio_url = wp.get_attachment_url(audio_id)
-    converted = convert_to_captivate_bitrate(wp.download_binary(audio_url))
-    converted_url = captivate_handoff.store_handoff_audio(config, converted, Path(audio_url.rsplit("/", 1)[-1] or "episode.mp3").stem)
-
-    image_id = meta.get("ng_image_square_id")
-    return {
-        "show_name": show["name"],
-        "date": meta.get("ng_episode_date") or "",
-        "title": meta.get("ng_meta_captivate_title") or "",
-        "notes_html": append_notes_footer(meta.get("ng_meta_captivate_notes", ""), show.get("captivate_notes_footer")),
-        "audio_url": converted_url,
-        "art_url": wp.get_attachment_url(image_id, original=True) if image_id else "",
-        "episode_number": captivate.get_next_episode_number(captivate_show_id),
-        "publish_now": (show.get("publish_mode") or "immediate") != "scheduled",
-        "publish_at": compute_captivate_date_field(show, finalization),
-        "account_zone": CAPTIVATE_ACCOUNT_TIMEZONE.key,
-        "check_slots": bool(v2_post_roll_count(captivate.get_show(captivate_show_id))),
-    }
-
-
-def adopt_captivate_episode(wp, captivate, config, show, episode_id, captivate_episode_id_value, note="Posted by hand in Captivate."):
-    """
-    Takes a Captivate episode that already exists (posted by the operator) as this episode's Captivate release: records its player
-    address and length, marks the step done, and lets the rest of the chain go. Writes nothing to Captivate.
-    """
-    wp.update_episode_meta(episode_id, {"ng_url_captivate": f"https://player.captivate.fm/episode/{captivate_episode_id_value}"})
-    record_audio_seconds(wp, captivate, episode_id, captivate_episode_id_value)
-    wp.update_step(episode_id, "captivate_published", "done", note=note)
-    for action in pending_captivate_actions(show):
-        wp.update_action(show["id"], action["id"], "done")
-    logger.info("Captivate episode %s adopted as the Captivate release of episode %s for %s.", captivate_episode_id_value, episode_id, show["name"])
-    check_new_episode_ad_slots(wp, captivate, config, show, episode_id, by_hand=True)
-    refresh_strip_when_live(wp, show, episode_id)
-
-
-def start_manual_captivate_handoff(wp, client, captivate, config, show, episode):
-    """Prepares the episode's ingredients, emails them to the operator, and marks the step as waiting for them. Never raises."""
-    episode_id = episode["id"]
-    step_status = episode.get("step_status") or {}
-    try:
-        if step_status.get("metadata_generated", {}).get("status", "pending") not in ("done", "degraded"):
-            generate_metadata(wp, client, show, episode_id)
-        handoff = prepare_captivate_handoff(wp, captivate, config, show, episode_id, episode.get("finalization") or {})
-        subject, text, page = captivate_handoff.build_handoff_message(handoff)
-        if not send_notice(config, subject, text, page):
-            raise RuntimeError("The hand-off email could not be sent (is the mail setup in the pipeline's .env working?).")
-        wp.update_step(episode_id, "captivate_published", "in_progress", note=f"{MANUAL_WAIT_NOTE} (the details were emailed to you).")
-        logger.info("Captivate hand-off for episode %s (%s) emailed; waiting for the operator to post it.", episode_id, show["name"])
-    except Exception as exc:
-        logger.exception("Captivate hand-off failed for episode %s (%s)", episode_id, show["name"])
-        wp.update_step(episode_id, "captivate_published", "failed", note=f"{HANDOFF_FAILED_NOTE} {str(exc)[:400]}")
-        for action in pending_captivate_actions(show):
-            wp.update_action(show["id"], action["id"], "failed")
-        notify_failure(config, show["name"], "captivate_published", f"{HANDOFF_FAILED_NOTE} {exc}. Run it again from the episode screen once fixed.")
-
-
-def check_operator_captivate_post(wp, captivate, config, show, episode, memory=alert_memory, now=None):
-    """
-    One pass while an episode waits for the operator: looks for the Captivate episode with the hand-off's exact title and adopts it
-    once it is Published; otherwise nudges the operator at 15 and 60 minutes. Never raises.
-    """
-    episode_id = episode["id"]
-    now = now or datetime.now(timezone.utc)
-    try:
-        meta = wp.get_episode(episode_id).get("meta", {})
-        title = meta.get("ng_meta_captivate_title") or ""
-        captivate.ensure_authenticated()
-        matches = captivate_handoff.find_posted_episode(
-            captivate_handoff.extract_episodes(captivate.list_episodes(show["captivate_show_id"])), title,
-        )
-        if len(matches) > 1:
-            key = f"captivate-handoff-duplicate:{episode_id}"
-            if not memory.already_sent(key):
-                notify_failure(config, show["name"], "captivate_published",
-                               f"{len(matches)} episodes in Captivate are titled \"{title}\". Delete the extra one(s) in Captivate; "
-                               "nothing was taken over until there is one.")
-                memory.mark_sent(key)
-            return
-        found = matches[0] if matches else None
-        if found and found.get("status") == "Published" and found.get("id"):
-            adopt_captivate_episode(wp, captivate, config, show, episode_id, found["id"])
-            return
-
-        step = (episode.get("step_status") or {}).get("captivate_published", {})
-        handed = _parse_site_local_at(step.get("at"), show_zone(show, "site_timezone"))
-        if handed is None:
-            return
-        minutes = int((now - handed).total_seconds() // 60)
-        for threshold, label in HANDOFF_REMINDERS:
-            key = f"captivate-handoff-{label}:{episode_id}"
-            if minutes >= threshold and not memory.already_sent(key):
-                subject, body = captivate_handoff.build_reminder_message(
-                    show["name"], meta.get("ng_episode_date") or "", title, minutes, found.get("status") if found else None,
-                )
-                if send_notice(config, subject, body):
-                    memory.mark_sent(key)
-                break
-    except Exception:
-        logger.exception("Could not check Captivate for the posted episode %s (will try again).", episode_id)
-
-
-def manual_captivate_episode(wp, client, captivate, config, show, episode):
-    """The manual-posting counterpart of the automatic Captivate publish, called for each episode whose Captivate step is due."""
-    step = (episode.get("step_status") or {}).get("captivate_published", {})
-    status = step.get("status", "pending")
-    pending = pending_captivate_actions(show)
-
-    if status in ("done", "degraded"):
-        # A forced "publish to Captivate" on an episode that is already on Captivate: nothing to send, and an update through the API
-        # would add a second ad slot, so it is declined.
-        logger.warning("Captivate step for episode %s is already done; a forced publish is not repeated on a manually posted show.", episode["id"])
-        for action in pending:
-            wp.update_action(show["id"], action["id"], "done")
-        return
-    if waiting_for_operator(step):
-        check_operator_captivate_post(wp, captivate, config, show, episode)
-        return
-    if status == "failed" and (step.get("note") or "").startswith(HANDOFF_FAILED_NOTE) and not pending:
-        return      # the operator was told when the hand-off failed; trying again waits for them, not for the next minute
-    start_manual_captivate_handoff(wp, client, captivate, config, show, episode)
-
-
-def adopt_operator_episode_before_api_publish(wp, captivate, config, show, episode):
-    """
-    The automatic path's guard for one case: manual posting was switched off while an episode sat waiting for the operator. If
-    they have already posted it, take theirs rather than creating a second one. Returns True when it was taken over.
-    """
-    try:
-        meta = wp.get_episode(episode["id"]).get("meta", {})
-        captivate.ensure_authenticated()
-        matches = captivate_handoff.find_posted_episode(
-            captivate_handoff.extract_episodes(captivate.list_episodes(show["captivate_show_id"])), meta.get("ng_meta_captivate_title") or "",
-        )
-        published = [m for m in matches if m.get("status") == "Published" and m.get("id")]
-        if len(published) == 1:
-            adopt_captivate_episode(wp, captivate, config, show, episode["id"], published[0]["id"])
-            return True
-    except Exception:
-        logger.exception("Could not look for an operator-posted Captivate episode before the automatic publish (carrying on).")
-    return False
-
-
-
 def publish_episode_to_captivate(wp, client, captivate, config, show, episode):
     """Generates the episode's metadata if needed and publishes it to Captivate; never raises."""
-    if is_manual(config, show):
-        return manual_captivate_episode(wp, client, captivate, config, show, episode)
-
     episode_id = episode["id"]
     step_status = episode.get("step_status") or {}
     metadata_status = step_status.get("metadata_generated", {}).get("status", "pending")
-    if waiting_for_operator(step_status.get("captivate_published")) and adopt_operator_episode_before_api_publish(wp, captivate, config, show, episode):
-        return
 
     try:
         if metadata_status not in ("done", "degraded"):
             generate_metadata(wp, client, show, episode_id)
 
         wp.update_step(episode_id, "captivate_published", "in_progress")
-        episode_number = publish_to_captivate(wp, captivate, show, episode_id, episode.get("finalization") or {})
+        episode_number = publish_to_captivate(wp, captivate, show, episode_id, episode.get("finalization") or {}, config=config)
         wp.update_step(episode_id, "captivate_published", "done")
 
         for action in show.get("pending_actions", []) or []:
@@ -853,7 +754,15 @@ def publish_episode_to_captivate(wp, client, captivate, config, show, episode):
         for action in show.get("pending_actions", []) or []:
             if action.get("action") == "publish_captivate" and action.get("status") == "pending":
                 wp.update_action(show["id"], action["id"], "failed")
-        notify_failure(config, show["name"], "captivate_published", str(exc))
+        attempt = record_captivate_failure(episode_id)
+        notify_failure(
+            config, show["name"], "captivate_published",
+            f"{exc}\n\nAttempt {attempt} of {MAX_CAPTIVATE_ATTEMPTS}. " + (
+                f"The pipeline will try again by itself in {CAPTIVATE_RETRY_MINUTES} minutes."
+                if attempt < MAX_CAPTIVATE_ATTEMPTS else
+                "The pipeline has stopped trying. The website page, YouTube and the email are waiting for this step."
+            ),
+        )
 
 
 # How long after an episode was handed to Captivate (or was meant to go live, for a scheduled show) it may still read anything but
@@ -936,6 +845,50 @@ def process_captivate_publishes(wp, client, captivate, config, show):
     return acted
 
 
+# An episode that is not fully out this long after it was due gets one alert, whatever the reason (a stuck step, a step
+# that gave up, or an error that never reached a step). Only recent episodes are watched.
+PUBLISH_STALL_MINUTES = 15
+PUBLISH_WATCH_HOURS = 24
+
+
+def process_publish_watchdog(config, show, now=None, memory=None):
+    """Tells the operator, once per episode, that a newscast has not gone out as expected. Never raises. Returns False."""
+    now = now or datetime.now(timezone.utc)
+    memory = memory or alert_memory
+    for episode in show.get("in_flight_episodes", []) or []:
+        try:
+            finalization = episode.get("finalization") or {}
+            if finalization.get("state") != "finalized" or not finalization.get("finalized_at"):
+                continue
+            due = compute_target_publish_moment(show, finalization)
+            if not due + timedelta(minutes=PUBLISH_STALL_MINUTES) <= now <= due + timedelta(hours=PUBLISH_WATCH_HOURS):
+                continue
+            steps = [("images_rendered", "graphics")]
+            if show.get("captivate_show_id"):
+                steps.append(("captivate_published", "Captivate"))
+            steps.append(("website_published", "website"))
+            stuck = []
+            for key, label in steps:
+                step = (episode.get("step_status") or {}).get(key) or {}
+                if step.get("status") not in ("done", "degraded"):
+                    stuck.append(f"{label} is {step.get('status') or 'pending'}" + (f" ({step['note'][:200]})" if step.get("note") else ""))
+            key = f"publish-stalled:{episode['id']}"
+            if not stuck or memory.already_sent(key):
+                continue
+            notify_failure(
+                config, show["name"], "publish_watchdog",
+                f"Episode {episode['id']} ({episode.get('episode_date', '')}) is not fully published "
+                f"{int((now - due).total_seconds() // 60)} minutes after it was due: {'; '.join(stuck)}.",
+            )
+            try:
+                memory.mark_sent(key)
+            except OSError:
+                logger.exception("Could not remember the stalled-publish alert for episode %s.", episode["id"])
+        except Exception:
+            logger.exception("Publish watchdog could not check episode %s (ignored).", episode.get("id"))
+    return False
+
+
 def index_refresh_due(show):
     """
     True once per business day, after North American market close, for any
@@ -1008,7 +961,7 @@ def process_index_refresh(wp, config, show):
         notify_failure(config, show["name"], "index_refresh", str(exc))
 
 
-def website_publish_due(show, episode, config=None):
+def website_publish_due(show, episode):
     # No pending-action/force handling here, unlike Captivate - Section 8.3 only
     # names script generation, image generation, and Captivate publish as needing
     # a manual trigger; website publishing isn't in that list.
@@ -1028,9 +981,9 @@ def website_publish_due(show, episode, config=None):
     if current in ("done", "degraded"):
         return False
 
-    # A show posted to Captivate by hand: the page (and the email that links to it) wait for the Captivate episode, because the page's
-    # player comes from it. The automatic path never needed this, as Captivate finishes within seconds of the page.
-    if config is not None and is_manual(config, show) and step_status.get("captivate_published", {}).get("status", "pending") not in ("done", "degraded"):
+    # The page (and the email that links to it) wait until the episode is live on Captivate: the page's player comes from it,
+    # and on 2026-11-12 an email went out before the episode existed.
+    if show.get("captivate_show_id") and step_status.get("captivate_published", {}).get("status", "pending") not in ("done", "degraded"):
         return False
 
     return datetime.now(timezone.utc) >= compute_target_publish_moment(show, finalization)
@@ -1095,11 +1048,11 @@ def publish_episode_to_website(wp, client, config, show, episode, captivate=None
             generate_metadata(wp, client, show, episode_id)
 
         wp.update_step(episode_id, "website_published", "in_progress")
-        if captivate is not None:    # Captivate swaps in its processed copy (post-roll added) shortly after creating the episode; the email must show that length
+        if captivate is not None:    # the email must show the length Captivate serves
             meta_now = wp.get_episode(episode_id).get("meta", {})
             if meta_now.get("ng_url_captivate"):
-                # A hand-posted episode is already settled (nothing waits for a processed copy), so no pause there.
-                record_audio_seconds(wp, captivate, episode_id, meta_now["ng_url_captivate"].rsplit("/", 1)[-1], wait_seconds=0 if is_manual(config, show) else 120)
+                # No waiting: with dynamic ad slots Captivate makes no processed copy of the audio, so there is nothing to wait for.
+                record_audio_seconds(wp, captivate, episode_id, meta_now["ng_url_captivate"].rsplit("/", 1)[-1])
         result = wp.publish_website(episode_id)
         verify_website_publish(result.get("permalink"), wp.get_episode(episode_id).get("meta", {}))
         wp.update_step(episode_id, "website_published", "done")
@@ -1115,7 +1068,7 @@ def process_website_publishes(wp, client, config, show, captivate=None):
     """Returns True if any episode was worked on."""
     acted = False
     for episode in show.get("in_flight_episodes", []) or []:
-        if not website_publish_due(show, episode, config):
+        if not website_publish_due(show, episode):
             continue
         acted = True
         publish_episode_to_website(wp, client, config, show, episode, captivate)
@@ -2079,6 +2032,7 @@ def process_show(wp, client, captivate, vertex_client, config, show, kit_client=
     run_phase(wp, show, "Captivate publishes", process_captivate_publishes, wp, client, captivate, config, show)
     run_phase(wp, show, "Captivate live check", process_captivate_live_check, wp, captivate, config, show)
     run_phase(wp, show, "website publishes", process_website_publishes, wp, client, config, show, captivate)
+    run_phase(wp, show, "publish watchdog", process_publish_watchdog, config, show)
     run_phase(wp, show, "YouTube publishes", process_youtube_publishes, wp, client, config, show)
     run_phase(wp, show, "Kit emails", process_kit_emails, wp, kit_client, config, show)
     run_phase(wp, show, "Kit weekly roundup", process_kit_weekly, wp, kit_client, config, show)

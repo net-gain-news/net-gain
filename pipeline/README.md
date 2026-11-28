@@ -47,9 +47,13 @@ Structurally different from Captivate/website publishing in ways worth calling o
 
 `anthropic_client.py`'s docstring explains both in full: `pause_turn` is resumed per current Anthropic documentation (no synthetic "Continue" user turn — the spec's note describes a different, standard tool-continuation pattern), and thinking is `adaptive` + `effort: low` rather than `disabled`, to avoid a documented failure mode where disabled thinking on a tool-using call can make the model write a fake tool call into visible text instead of really invoking it.
 
-## Captivate: automatic or posted by hand
+## Captivate: how an episode is published
 
-By default the pipeline creates each episode on Captivate itself. Set `CAPTIVATE_MANUAL_SHOWS` in `.env` (see `.env.example`, `captivate_mode.py`) and it instead emails the operator the title, notes, art, number and a 192 kbps copy of the audio, shows the Captivate step as "in progress" (note "Waiting for you to post this episode in Captivate"), and every minute looks in Captivate for an episode with exactly that title. Once one is Published it takes it over (player address, length, ad-slot check) and the website, YouTube and email follow as usual. Going back is deleting the setting; an episode waiting at that moment is adopted if the operator already posted it, otherwise it is created through the API as before. `adopt_captivate_episode.py` links a Captivate episode posted under a different title. While a show is manual, updates through the API (republish, audio replacement) are refused because each adds a second ad slot.
+Fully automatic (`tick.publish_to_captivate`). The episode is created dated two minutes ahead (`CAPTIVATE_LEAD_SECONDS`), so it sits as Scheduled while its ad slot is added with the call behind Captivate's Bulk Ad Editor (`captivate_client.ensure_ad_slots`, which reads the saved slots first and writes only when there are none). The pipeline then waits until Captivate shows it as Published, checks the saved slots again, and only then lets the website, YouTube and the email go. Its address is saved the moment it is created, and before creating anything the pipeline looks for a same-titled episode from the last day, so a retry finishes the existing episode and never creates a second one. A failed publish is retried by itself up to three times.
+
+Alerts by email: a failed attempt, a missing or wrong ad slot (the episode still goes live), and any episode not fully published 15 minutes after it was due. They come from the pipeline itself, so they cannot report a server or cron that has stopped. No check can hear whether an ad actually plays.
+
+Check ad slots through the API (`GET /media/{id}/slots/`), never in Captivate's episode editor: it shows default slots on screen even when none are saved. The slot call has no official documentation, and Captivate rejects slot data sent while creating an episode.
 
 ## Testing
 

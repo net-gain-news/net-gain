@@ -56,9 +56,6 @@ def load_config():
         "LINKEDIN_CLIENT_SECRET": os.environ.get("LINKEDIN_CLIENT_SECRET", ""),
         "LINKEDIN_REDIRECT_URI": os.environ.get("LINKEDIN_REDIRECT_URI", ""),
         "LINKEDIN_API_VERSION": os.environ.get("LINKEDIN_API_VERSION", "") or "202605",
-        # Shows whose episodes the operator posts to Captivate by hand; empty = the pipeline posts them itself (captivate_mode.py).
-        "CAPTIVATE_MANUAL_SHOWS": os.environ.get("CAPTIVATE_MANUAL_SHOWS", ""),
-        "CAPTIVATE_HANDOFF_DIR": os.environ.get("CAPTIVATE_HANDOFF_DIR", ""),
         "SMTP_HOST": os.environ.get("SMTP_HOST", ""),
         "SMTP_PORT": int(os.environ.get("SMTP_PORT", "587")),
         "SMTP_USERNAME": os.environ.get("SMTP_USERNAME", ""),

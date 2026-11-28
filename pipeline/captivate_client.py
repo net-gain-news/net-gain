@@ -11,8 +11,11 @@ includes the raw response body, per Section 10's own guidance that a
 Captivate-failure tooltip should point at the logged raw response first.
 """
 
+import html
 import logging
-from datetime import datetime
+import re
+import time
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import requests
@@ -147,14 +150,21 @@ class CaptivateClient:
     def create_episode(self, payload):
         # Sent form-encoded, not JSON - Captivate's confirmed auth endpoint uses
         # FormData, and the one documented episode-create example found uses the
-        # same key=value shape rather than a JSON body. Worth confirming against
-        # a live response on first real use (see PHASE_5_HANDOFF.md).
+        # same key=value shape rather than a JSON body.
         #
-        # Exception (2026-11-10): a payload that carries `slots` is sent as JSON, the way Captivate's own dashboard
-        # creates an episode (nested slot objects cannot ride in a form body). See dashboard_post_roll_slots().
-        if "slots" in payload:
-            return self._request("POST", "/episodes", json=payload)
-        return self._request("POST", "/episodes", data=payload)
+        # Never re-sent automatically: a create whose answer is lost may still have
+        # made the episode, and a blind second try would publish it twice. The
+        # next pass looks for the episode first (find_existing_episode).
+        return self._request("POST", "/episodes", retry=False, data=payload)
+
+    def set_post_roll_positions(self, captivate_show_id, episode_id, count):
+        """
+        Gives one episode a dynamic post-roll with `count` ad positions: the call behind the dashboard's Bulk Ad Editor.
+        No official documentation; confirmed live 2026-11-27 on an episode with no slots (it added exactly one slot and
+        changed nothing else). Call it through ensure_ad_slots(), which reads first.
+        """
+        body = {"episodes": [{"episodeId": episode_id, "post": {"totalAdSlots": count}}]}
+        return self._request("PATCH", f"/shows/{captivate_show_id}/dynamic/slots", retry=False, json=body)
 
     def get_media_slots(self, media_id):
         """The ad slots on one episode's audio (GET /media/{id}/slots/), a list of slot objects. Read-only."""
@@ -178,7 +188,7 @@ class CaptivateClient:
     def list_episodes(self, captivate_show_id):
         return self._request("GET", f"/shows/{captivate_show_id}/episodes")
 
-    def _request(self, method, path, **kwargs):
+    def _request(self, method, path, retry=True, **kwargs):
         url = f"{BASE_URL}{path}"
 
         def do_request():
@@ -189,7 +199,13 @@ class CaptivateClient:
                 )
             return response
 
-        response = call_with_retries(do_request, RETRYABLE_EXCEPTIONS)
+        if retry:
+            response = call_with_retries(do_request, RETRYABLE_EXCEPTIONS)
+        else:
+            try:
+                response = do_request()
+            except RETRYABLE_EXCEPTIONS as exc:
+                raise CaptivateError(f"{method} {path} got no usable answer: {exc}")
 
         if not response.ok:
             raise CaptivateError(f"{method} {path} failed ({response.status_code}): {response.text[:1000]}", response.status_code)
@@ -237,6 +253,59 @@ def parse_captivate_timestamp(value):
     return naive.replace(tzinfo=CAPTIVATE_ACCOUNT_TIMEZONE)
 
 
+def unwrap_episode(response):
+    """The episode object out of GET /episodes/{id}, whatever shape it comes in ({} if there is none)."""
+    episode = response.get("episode", response) if isinstance(response, dict) else response
+    if isinstance(episode, list):
+        episode = episode[0] if episode else {}
+    return episode if isinstance(episode, dict) else {}
+
+
+def extract_episodes(response):
+    """The episode list out of GET /shows/{id}/episodes, whatever shape it comes in."""
+    if isinstance(response, list):
+        return [e for e in response if isinstance(e, dict)]
+    if isinstance(response, dict):
+        for key in ("episodes", "data"):
+            value = response.get(key)
+            if isinstance(value, list):
+                return [e for e in value if isinstance(e, dict)]
+    return []
+
+
+def normalize_title(title):
+    """Case, spacing, curly quotes and HTML entities must not decide whether two titles are the same."""
+    text = html.unescape(str(title or ""))
+    text = text.replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = text.replace("\u2013", "-").replace("\u2014", "-").replace("\u2011", "-")
+    return re.sub(r"\s+", " ", text).strip().casefold()
+
+
+# Wider than a day because Captivate's two date shapes can disagree by its UTC offset (see parse_captivate_timestamp).
+EXISTING_EPISODE_WINDOW = timedelta(hours=36)
+
+
+def find_existing_episode(episodes, title, now):
+    """
+    The id of an episode already on Captivate for this release, or None: same title, not a draft, dated within the last
+    day or so. Asked before creating, so that a pass which created the episode but failed before saving its id never
+    creates it a second time.
+    """
+    wanted = normalize_title(title)
+    if not wanted:
+        return None
+    for episode in episodes:
+        if episode.get("status") == "Draft" or normalize_title(episode.get("title")) != wanted:
+            continue
+        try:
+            dated = parse_captivate_timestamp(episode.get("published_date"))
+        except ValueError:
+            continue
+        if dated and abs(now - dated) <= EXISTING_EPISODE_WINDOW:
+            return episode.get("id")
+    return None
+
+
 def episode_update_payload(episode, captivate_show_id, media_id):
     """
     Full-field PUT /episodes/{id} body: every documented field resent from the
@@ -264,21 +333,19 @@ def episode_update_payload(episode, captivate_show_id, media_id):
     }
 
 
-# --- ad slots on a new episode (2026-11-10) ------------------------------------------------------------------------
-# Captivate's campaign system fills DYNAMIC slots. A show on Captivate's v2 ad system (amie_version 2) should have each
-# episode carry ONE dynamic post-roll slot whose total_ad_slots equals the show's default (3 for Net Gain Edtech): that is
-# what Captivate's own conversion left on episodes 1-29. An episode created through the API without any slot data came out
-# (episodes 30-35) with a STATIC post-roll holding a copy of the show's legacy default house ad, which the campaign does not
-# fill and the dashboard's bulk editors refuse to touch ("cannot be used on episodes which have AMIE").
+# --- ad slots -----------------------------------------------------------------------------------------------------
+# Captivate's campaign system fills DYNAMIC slots. A show on Captivate's v2 ad system (amie_version 2) needs each episode
+# to carry ONE dynamic post-roll slot whose total_ad_slots equals the show's default (3 for Net Gain Edtech). An episode
+# created through the API comes out with no slot at all (2026-11-27), so the pipeline adds it with the Bulk Ad Editor's
+# call and reads it back. Always read the SAVED slots here: Captivate's episode editor shows default slots on screen even
+# when none are saved.
 #
-# The dashboard itself creates v2 episodes by sending `slots` (dynamic, with `adMediaAssignments`, not `subSlots`) and
-# `dashboard: true` in a JSON body, so that is what dashboard_post_roll_slots() builds. Whether the API honours it on create
-# is being tested on a live episode; tick.check_new_episode_ad_slots() reads the result back and alerts the operator
-# whenever the episode did not come out as expected, so the experiment can never fail silently.
+# Do not send `slots` when creating the episode: Captivate rejected that request every time it was tried (2026-11-11 and
+# 2026-11-27, "slots[0].show_id" is not allowed).
 
 def v2_post_roll_count(show):
-    """The number of ad positions a new episode should get after its audio: the show's default post-roll count when the show
-    is on Captivate's v2 ad system, else 0 (meaning: leave slot creation to Captivate, as before)."""
+    """The number of ad positions an episode should get after its audio: the show's default post-roll count when the show
+    is on Captivate's v2 ad system, else 0 (meaning: leave the slots to Captivate)."""
     if isinstance(show, dict):
         show = show.get("show", show)
     if not isinstance(show, dict) or show.get("amie_version") != 2:
@@ -287,22 +354,6 @@ def v2_post_roll_count(show):
         return max(0, int(show.get("default_post_roll_slots") or 0))
     except (TypeError, ValueError):
         return 0
-
-
-def dashboard_post_roll_slots(captivate_show_id, media_id, count, slot_id):
-    """The slot list the dashboard sends for a new episode on a v2 show: one dynamic post-roll with `count` positions."""
-    return [{
-        "id": slot_id,
-        "parent_media_id": media_id,
-        "show_id": captivate_show_id,
-        "start": -1,
-        "end": -1,
-        "type": "post",
-        "label": "post-roll",
-        "slot_type": "dynamic",
-        "total_ad_slots": count,
-        "adMediaAssignments": [],
-    }]
 
 
 def _is_empty_dynamic(slot):
@@ -336,3 +387,50 @@ def slot_problems(slots, expected_count):
             names = ", ".join(str(sub.get("media_name") or sub.get("media_id")) for sub in slot["subSlots"])
             problems.append(f"an ad is permanently attached to its post-roll slot ({names})")
     return problems
+
+
+# Seconds waited before each try. The whole run (about a minute) fits inside the gap between creating an episode and its
+# publish time (tick.CAPTIVATE_LEAD_SECONDS).
+SLOT_ATTEMPT_WAITS = (0, 10, 20, 30)
+
+
+def ensure_ad_slots(captivate, captivate_show_id, episode_id, expected, waits=SLOT_ATTEMPT_WAITS, sleep=None):
+    """
+    Makes sure an episode has its one dynamic post-roll and returns the problems left, [] when it is right. Every try
+    reads the saved slots first and writes only when there is nothing there (an empty dynamic pre-roll aside), so a slot
+    is never added twice and nothing already on an episode is ever written over. Never raises.
+    """
+    sleep = sleep or time.sleep
+    problems = ["its ad slots could not be read"]
+    for wait in waits:
+        if wait:
+            sleep(wait)
+        try:
+            media_id = unwrap_episode(captivate.get_episode(episode_id))["media_id"]
+            slots = captivate.get_media_slots(media_id)
+            problems = slot_problems(slots, expected)
+            if not problems:
+                return []
+            if any(slot.get("type") == "post" or not _is_empty_dynamic(slot) for slot in slots):
+                return problems
+            captivate.set_post_roll_positions(captivate_show_id, episode_id, expected)
+            problems = slot_problems(captivate.get_media_slots(media_id), expected)
+            if not problems:
+                logger.info("Captivate episode %s now has its dynamic post-roll (%s positions).", episode_id, expected)
+                return []
+        except Exception as exc:
+            logger.warning("Ad-slot step for Captivate episode %s did not complete: %s", episode_id, exc)
+            problems = [f"the ad-slot step failed: {exc}"]
+    return problems
+
+
+def secure_show_ad_slots(captivate, captivate_show_id, episode_id, **kwargs):
+    """ensure_ad_slots() with the expected number read from the show; [] for a show that needs none. Never raises."""
+    try:
+        expected = v2_post_roll_count(captivate.get_show(captivate_show_id))
+    except Exception as exc:
+        logger.warning("Could not read Captivate show %s: %s", captivate_show_id, exc)
+        return [f"the show's ad settings could not be read: {exc}"]
+    if not expected:
+        return []
+    return ensure_ad_slots(captivate, captivate_show_id, episode_id, expected, **kwargs)

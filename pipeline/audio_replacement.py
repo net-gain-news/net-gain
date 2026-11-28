@@ -9,8 +9,9 @@ to the destinations that already have the episode:
 
 - Captivate: the episode's media is replaced and NOTHING ELSE about the
   Captivate episode changes (every field is resent as read; the result is
-  re-read and any drift is a failure). Captivate has no replace-in-place for
-  media, so a new media file is uploaded and the episode re-pointed at it; the
+  re-read and any drift is a failure). Ad slots belong to the audio file, so
+  they are checked afterwards and the post-roll is added if there is none.
+  Captivate has no replace-in-place for media, so a new media file is uploaded and the episode re-pointed at it; the
   old media is left untouched, which is what makes it reversible.
 - YouTube: the existing video is deleted and the episode's youtube_published
   step reset to pending, so the ordinary publish path re-creates it from the
@@ -29,9 +30,11 @@ from pathlib import Path
 import captivate_client
 import youtube_client as yt
 from audio_conversion import convert_to_captivate_bitrate
-from captivate_mode import is_manual
 
 logger = logging.getLogger("net_gain.audio_replacement")
+
+# Starts the part of a swap's note that must also reach the operator by email.
+SLOT_WARNING = "AD SLOT PROBLEM:"
 
 # Fields that must read back exactly as before the Captivate swap.
 CAPTIVATE_UNCHANGED_FIELDS = (
@@ -110,7 +113,12 @@ def swap_captivate_audio(wp, captivate, show, episode_id, meta, record):
             "Captivate verification failed after the media swap: " + "; ".join(problems)
             + f". To point the episode back at its previous audio, set its media_id to {previous_media_id}."
         )
-    return "done", f"Captivate audio replaced (previous media {previous_media_id} left in place).", {
+    note = f"Captivate audio replaced (previous media {previous_media_id} left in place)."
+    # Never raises: the swap itself has succeeded, and failing here would send the same change to Captivate again.
+    slot_problems = captivate_client.secure_show_ad_slots(captivate, show["captivate_show_id"], cap_id)
+    if slot_problems:
+        note = f"{SLOT_WARNING} {'; '.join(slot_problems)}. {note}"
+    return "done", note, {
         "media_id": media_id, "previous_media_id": previous_media_id,
     }
 
@@ -160,11 +168,7 @@ def process_audio_replacements(wp, captivate, config, show, notify_failure):
                 continue
             try:
                 meta = wp.get_episode(episode_id).get("meta", {})
-                if name == "captivate" and is_manual(config, show):
-                    # An update through the API adds a second ad slot to the episode; on a show posted by hand the audio is
-                    # replaced in the Captivate dashboard instead.
-                    status, note, data = "skipped", "Captivate episodes are posted by hand: replace the audio in the Captivate dashboard.", {}
-                elif name == "captivate":
+                if name == "captivate":
                     status, note, data = swap_captivate_audio(wp, captivate, show, episode_id, meta, record)
                 else:
                     status, note, data = replace_youtube_video(wp, show, episode_id, meta)
@@ -173,6 +177,8 @@ def process_audio_replacements(wp, captivate, config, show, notify_failure):
                     continue
                 wp.update_audio_replacement(episode_id, name, status, note=note, data=data)
                 logger.info("Audio replacement for episode %s - %s: %s (%s)", episode_id, name, status, note)
+                if note.startswith(SLOT_WARNING):
+                    notify_failure(config, show["name"], "captivate_ad_slots", f"After replacing episode {episode_id}'s audio: {note}")
             except Exception as exc:
                 logger.exception("Audio replacement failed for episode %s (%s)", episode_id, name)
                 try:
