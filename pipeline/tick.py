@@ -39,6 +39,8 @@ import requests
 
 import edtech_index
 import kit_email
+import linkedin_art
+import linkedin_copy
 import linkedin_post
 import linkedin_token
 import photo_library
@@ -1695,7 +1697,57 @@ def _record_linkedin_post(wp, show, episode_id, post_urn, pending, adopted):
     logger.info("LinkedIn post for episode %s (%s): %s", episode_id, show["name"], note)
 
 
-def post_episode_to_linkedin(wp, linkedin_client, config, show, episode, pending, now=None):
+def linkedin_text(config, show, meta, headline, link, generate_fn, now):
+    """
+    The post's words, as LinkedIn-formatted text: the operator's format (linkedin_copy), with the episode's reviewed
+    story names (after the first) as its bullets and a freshly written opening sentence about the first. If the sentence cannot be written, the first story
+    name opens the post. An episode with no story names gets the earlier format (the show notes). The operator is told
+    about either stand-in.
+    """
+    hashtags = linkedin_post.choose_hashtags((show.get("linkedin") or {}).get("hashtags"), meta.get("ng_entities"))
+    names = linkedin_copy.story_names(meta.get("ng_story_links"))
+    episode_date = meta.get("ng_episode_date", "")
+
+    def tell(what, reason):
+        send_notice(config, f"Net Gain Studio: LinkedIn post used a stand-in ({show['name']})",
+                    f"The LinkedIn post for the episode of {episode_date} {what}. Reason: {reason}")
+
+    if names:
+        opening = None
+        try:
+            if generate_fn is None:
+                raise linkedin_copy.LinkedInCopyError("No writer is available.")
+            opening = linkedin_copy.write_opening(generate_fn, show["name"], headline, meta.get("ng_script_final", ""))
+        except Exception as exc:
+            logger.exception("Could not write the LinkedIn opening for %s; using the first story name.", show["name"])
+            tell("opens with the first story's name, because a new opening sentence could not be written", exc)
+        # "Today" is only said on the episode's own day, in the zone the episode is dated in.
+        same_day = episode_date == now.astimezone(show_zone(show, "script_timezone")).date().isoformat()
+        return linkedin_post.format_commentary(linkedin_copy.assemble(opening, names, link, meta.get("ng_audio_seconds"), same_day), hashtags)
+
+    if not meta.get("ng_meta_captivate_notes"):
+        raise linkedin_post.LinkedInPostError("The episode has no story names or show notes to post.")
+    tell("uses the earlier format (the show notes)", "the episode has no source stories")
+    return linkedin_post.build_commentary(linkedin_post.notes_paragraphs(meta.get("ng_meta_captivate_notes")), link, hashtags)
+
+
+def linkedin_picture(wp, meta):
+    """
+    The card's picture: the 1200x630 website art with the play button and length built in (linkedin_art). If it cannot
+    be made, the 16:9 art as it is. None when the episode has no art.
+    """
+    if meta.get("ng_image_1200x630_id"):
+        try:
+            art = wp.download_binary(wp.get_attachment_url(meta["ng_image_1200x630_id"], original=True))
+            return linkedin_art.build_linkedin_image(art, meta.get("ng_audio_seconds"))
+        except Exception:
+            logger.warning("Could not build the LinkedIn picture; using the 16:9 art.", exc_info=True)
+    if meta.get("ng_image_16x9_id"):
+        return wp.download_binary(wp.get_attachment_url(meta["ng_image_16x9_id"]))
+    return None
+
+
+def post_episode_to_linkedin(wp, linkedin_client, config, show, episode, pending, now=None, generate_fn=None):
     """Posts the episode to the show's LinkedIn page, once. Never raises. Safe to run again after any failure, crash or manual re-run."""
     episode_id = episode["id"]
     linkedin = show["linkedin"]
@@ -1746,24 +1798,23 @@ def post_episode_to_linkedin(wp, linkedin_client, config, show, episode, pending
             _record_linkedin_post(wp, show, episode_id, existing.get("id") or "(unknown id)", pending, adopted=True)
             return
 
-        if not meta.get("ng_meta_captivate_notes"):
-            raise linkedin_post.LinkedInPostError("The episode has no show notes to post.")
-        hashtags = linkedin_post.choose_hashtags(linkedin.get("hashtags"), meta.get("ng_entities"))
-        commentary = linkedin_post.build_commentary(linkedin_post.notes_paragraphs(meta.get("ng_meta_captivate_notes")), permalink, hashtags)
+        if not permalink:
+            raise linkedin_post.LinkedInPostError("The episode has no website page address to link to.")
+        link = linkedin_post.tag_link(permalink)
         title = meta.get("ng_meta_captivate_title") or full.get("title", {}).get("rendered", "")
+        commentary = linkedin_text(config, show, meta, title, link, generate_fn, now)
         description = meta.get("ng_meta_website_excerpt") or meta.get("ng_meta_aioseo_description") or ""
 
         thumbnail_urn = None
-        image_id = meta.get("ng_image_16x9_id")
-        if image_id:
+        if meta.get("ng_image_1200x630_id") or meta.get("ng_image_16x9_id"):
             try:
-                thumbnail_urn = linkedin_client.upload_image(author, wp.download_binary(wp.get_attachment_url(image_id)))
+                thumbnail_urn = linkedin_client.upload_image(author, linkedin_picture(wp, meta))
             except Exception as exc:
                 if isinstance(exc, LinkedInError) and exc.transient:
                     raise
                 logger.warning("The LinkedIn picture for episode %s could not be uploaded (%s); posting without it.", episode_id, exc)
 
-        payload = linkedin_post.post_payload(author, commentary, permalink, title, description, thumbnail_urn)
+        payload = linkedin_post.post_payload(author, commentary, link, title, description, thumbnail_urn)
         wp.update_step(episode_id, "linkedin_posted", "in_progress")
         wp.update_episode_meta(episode_id, {"ng_linkedin_attempt": now.isoformat()})
         try:
@@ -1823,7 +1874,7 @@ def warn_linkedin_sign_in(config, linkedin_client, memory=alert_memory, now=None
             logger.warning("Could not record the LinkedIn sign-in alert as sent.", exc_info=True)
 
 
-def process_linkedin_posts(wp, linkedin_client, config, show):
+def process_linkedin_posts(wp, linkedin_client, config, show, generate_fn=None):
     """Returns True if any episode was worked on."""
     if not (show.get("linkedin") or {}).get("enabled"):
         return False
@@ -1833,7 +1884,7 @@ def process_linkedin_posts(wp, linkedin_client, config, show):
         if not linkedin_post_due(show, episode):
             continue
         acted = True
-        post_episode_to_linkedin(wp, linkedin_client, config, show, episode, _linkedin_pending_actions(show, episode))
+        post_episode_to_linkedin(wp, linkedin_client, config, show, episode, _linkedin_pending_actions(show, episode), generate_fn=generate_fn)
     return acted
 
 
@@ -2036,7 +2087,8 @@ def process_show(wp, client, captivate, vertex_client, config, show, kit_client=
     run_phase(wp, show, "YouTube publishes", process_youtube_publishes, wp, client, config, show)
     run_phase(wp, show, "Kit emails", process_kit_emails, wp, kit_client, config, show)
     run_phase(wp, show, "Kit weekly roundup", process_kit_weekly, wp, kit_client, config, show)
-    run_phase(wp, show, "LinkedIn posts", process_linkedin_posts, wp, linkedin_client, config, show)
+    run_phase(wp, show, "LinkedIn posts", process_linkedin_posts, wp, linkedin_client, config, show,
+              lambda **kwargs: anthropic_generate(client, **kwargs))
     run_phase(wp, show, "index refresh", process_index_refresh, wp, config, show)
     run_phase(wp, show, "script generation", process_script_generation, wp, client, config, show)
     if housekeeping_due():

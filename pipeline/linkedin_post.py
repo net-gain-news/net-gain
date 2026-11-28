@@ -1,10 +1,11 @@
 """
 What the pipeline posts to a show's LinkedIn page (2026-11-20). Pure functions only: no network, no WordPress.
 
-The post is the episode's show notes (the same text Captivate gets, without the "Stories & links" section and without the
-sponsor footer), opened with "Today in edtech:" on its own line and closed with an invitation to listen and the link to the
-episode's page on the website. The link is also attached as an article card (title, summary, picture) because LinkedIn's
-API does not build a preview from a bare link in the text.
+The post's words come from linkedin_copy (a short reason to listen, written for each episode). If those cannot be written,
+the earlier format is posted instead: the episode's show notes (without the "Stories & links" section and the sponsor
+footer), opened with "Today in edtech:" and closed with an invitation to listen. Either way the link to the episode's page
+is tagged so website analytics can tell LinkedIn visits apart, and is also attached as an article card (title, summary,
+picture) because LinkedIn's API does not build a preview from a bare link in the text.
 
 Hashtags close the post: the show's own tags (a setting on the show, for example education, edtech, K12) always come first, then
 tags for the episode's topics, up to five in all. Each is written in LinkedIn's hashtag markup so it is a real, clickable hashtag.
@@ -15,6 +16,7 @@ hashtags and formatting, and an unescaped one can cut the post off at that point
 
 import html
 import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 INTRO = "Today in edtech:"
 INVITATION = "Listen to today's episode:"
@@ -47,6 +49,34 @@ TOPIC_HASHTAGS = {
 
 class LinkedInPostError(RuntimeError):
     pass
+
+
+# What marks a visit as coming from these posts, in the terms Google Analytics reads.
+LINK_TAGS = {"utm_source": "linkedin", "utm_medium": "social", "utm_campaign": "daily_newscast"}
+
+
+def tag_link(url):
+    """The episode's address with the LinkedIn tags added (any other query is kept); '' stays ''."""
+    if not url:
+        return ""
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in LINK_TAGS]
+    return urlunsplit(parts._replace(query=urlencode(query + list(LINK_TAGS.items()))))
+
+
+def _page_of(url):
+    return (url or "").split("?", 1)[0].split("#", 1)[0].rstrip("/")
+
+
+def format_commentary(text, hashtags=(), limit=COMMENTARY_LIMIT):
+    """A finished post (plain text) in LinkedIn's format, with the hashtags after it."""
+    hashtags = [word for word in (clean_hashtag(w) for w in hashtags or ()) if word]
+    out = escape_commentary(text)
+    if hashtags:
+        out += "\n\n" + " ".join(hashtag_markup(word) for word in hashtags)
+    if len(out) > limit:
+        raise LinkedInPostError(f"The post is {len(out)} characters; LinkedIn's limit is {limit}.")
+    return out
 
 
 def clean_hashtag(raw):
@@ -160,7 +190,10 @@ def post_payload(author, commentary, url, title, description, thumbnail_urn=None
 
 def post_mentions_episode(post, url):
     """True when a listed post is the one made for this episode page (its card points at the page, or its text names it)."""
+    page = _page_of(url)
+    if not page:
+        return False
     source = (((post.get("content") or {}).get("article")) or {}).get("source") or ""
-    if source.rstrip("/") == url.rstrip("/"):
+    if _page_of(source) == page:      # whatever tags the link carries
         return True
-    return url.rstrip("/") in (post.get("commentary") or "").replace("\\", "")
+    return page in (post.get("commentary") or "").replace("\\", "")

@@ -255,9 +255,11 @@ class Posting(unittest.TestCase):
         payload = client.create_post.call_args[0][0]
         self.assertEqual(payload["author"], "urn:li:organization:146769492")
         self.assertTrue(payload["commentary"].startswith("Today in edtech:\n\nAustralia moves"))
-        self.assertIn("\n" + PAGE + "\n\n", payload["commentary"])
+        link = lp.escape_commentary(lp.tag_link(PAGE))
+        self.assertIn("\n" + link + "\n\n", payload["commentary"])
         self.assertNotIn("Stories", payload["commentary"])
-        self.assertTrue(payload["commentary"].endswith(PAGE + "\n\n{hashtag|\\#|education} {hashtag|\\#|edtech} {hashtag|\\#|K12}"))
+        self.assertTrue(payload["commentary"].endswith(link + "\n\n{hashtag|\\#|education} {hashtag|\\#|edtech} {hashtag|\\#|K12}"))
+        self.assertEqual(payload["content"]["article"]["source"], lp.tag_link(PAGE))
         self.assertEqual(payload["content"]["article"]["thumbnail"], "urn:li:image:1")
         self.assertEqual(_steps(wp), [("linkedin_posted", "in_progress"), ("linkedin_posted", "done")])
         wp.update_episode_meta.assert_any_call(700, {"ng_linkedin_post_urn": "urn:li:share:99", "ng_linkedin_attempt": ""})

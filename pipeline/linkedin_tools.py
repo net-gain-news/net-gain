@@ -5,7 +5,8 @@ Operator tools for the LinkedIn posting step (2026-11-20). Run from the pipeline
   python3 linkedin_tools.py exchange "<address>"  saves the sign-in from the address LinkedIn sent the browser to afterwards
   python3 linkedin_tools.py status                says whether a sign-in is saved and when it expires
   python3 linkedin_tools.py check PAGE_ID         reads the page's recent posts with the saved sign-in (proves it can reach the page)
-  python3 linkedin_tools.py preview EPISODE_ID    prints exactly what would be posted for an episode, posts nothing
+  python3 linkedin_tools.py preview EPISODE_ID    writes a post for an episode and saves its picture; posts nothing
+                                                  (the words are written afresh each time, so a real post can differ a little)
 
 The sign-in lasts about 60 days; repeat auth-url and exchange before it runs out (the daily job emails a warning two weeks ahead).
 """
@@ -95,16 +96,25 @@ def cmd_check(config, page_id):
 
 
 def cmd_preview(config, episode_id):
+    import anthropic
+
+    import tick
     from wp_client import WPClient
     wp = WPClient(config["WP_BASE_URL"], config["WP_SERVICE_USERNAME"], config["WP_SERVICE_APP_PASSWORD"])
+    client = anthropic.Anthropic(api_key=config["ANTHROPIC_API_KEY"], timeout=600.0)
     episode = wp.get_episode(int(episode_id))
     meta = episode.get("meta", {})
-    settings = next((show.get("linkedin") or {} for show in wp.get_tick_context() if show.get("id") == episode.get("parent")), {})
-    hashtags = linkedin_post.choose_hashtags(settings.get("hashtags"), meta.get("ng_entities"))
-    paragraphs = linkedin_post.notes_paragraphs(meta.get("ng_meta_captivate_notes", ""))
-    text = linkedin_post.build_commentary(paragraphs, meta.get("ng_url_website", ""), hashtags)
+    show = next(s for s in wp.get_tick_context() if s.get("id") == episode.get("parent"))
+    title = meta.get("ng_meta_captivate_title") or episode.get("title", {}).get("rendered", "")
+    link = linkedin_post.tag_link(meta.get("ng_url_website", ""))
+    text = tick.linkedin_text(config, show, meta, title, link, lambda **kw: tick.anthropic_generate(client, **kw), datetime.now(timezone.utc))
     print(text)
-    print(f"\n--- {len(text)} of {linkedin_post.COMMENTARY_LIMIT} characters; card: {meta.get('ng_meta_captivate_title')!r}")
+    path = os.path.join(os.path.dirname(linkedin_token.STATE_PATH), f"linkedin-preview-{int(episode_id)}.jpg")
+    picture = tick.linkedin_picture(wp, meta)
+    if picture:
+        with open(path, "wb") as handle:
+            handle.write(picture)
+    print(f"\n--- {len(text)} of {linkedin_post.COMMENTARY_LIMIT} characters; card: {title!r}; picture: {path if picture else 'none'}")
 
 
 def main(argv):
