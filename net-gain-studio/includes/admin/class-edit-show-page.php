@@ -469,8 +469,8 @@ class Net_Gain_Edit_Show_Page {
 						<th><label for="ng_linkedin_page_id">LinkedIn page</label></th>
 						<td>
 							<?php $li_page = (int) $get( 'ng_linkedin_page_id', 0 ); ?>
-							<input type="text" id="ng_linkedin_page_id" name="ng_linkedin_page_id" class="regular-text" value="<?php echo esc_attr( $li_page ? (string) $li_page : '' ); ?>" placeholder="https://www.linkedin.com/showcase/146769492/">
-							<p class="description">The page's address from LinkedIn (a showcase page or a company page), or just its number. It must contain the page's number, as in <code>linkedin.com/showcase/146769492/</code>; an address that uses only a name does not. The person who signs the server in to LinkedIn must be an administrator of this page. <?php echo $li_page ? 'Saved as page number ' . esc_html( (string) $li_page ) . '.' : ''; ?></p>
+							<input type="text" id="ng_linkedin_page_id" name="ng_linkedin_page_id" class="regular-text" value="<?php echo esc_attr( $li_page ? (string) $li_page : '' ); ?>" placeholder="Type the page number only">
+							<p class="description">Enter only the page's number (digits only), not the full web address. It is the number in the page's LinkedIn address, right after <code>/showcase/</code> or <code>/company/</code>. The person who signs the server in to LinkedIn must be an administrator of this page. <strong><?php echo $li_page ? 'Saved as page number ' . esc_html( (string) $li_page ) . '.' : 'No page number is saved yet.'; ?></strong></p>
 						</td>
 					</tr>
 
