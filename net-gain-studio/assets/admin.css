@@ -26,6 +26,19 @@
 	text-align: left;
 }
 
+.ng-episode-links {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	margin-top: 6px;
+}
+
+.ng-episode-links-none {
+	color: #646970;
+	font-size: 12px;
+}
+
 .ng-led {
 	display: inline-block;
 	width: 16px;
@@ -124,6 +137,17 @@
 		display: inline;
 		font-weight: 600;
 		text-align: left;
+	}
+
+	/* The card's title cell: the links sit under the show name, not beside it. */
+	.ng-dashboard-table td.ng-show-cell {
+		display: block;
+		text-align: left;
+	}
+
+	.ng-episode-links {
+		gap: 12px;
+		margin-top: 10px;
 	}
 }
 

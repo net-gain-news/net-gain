@@ -97,11 +97,46 @@ class Net_Gain_Dashboard_Page {
 		?>
 		<tr>
 			<?php // No .ng-cell-label here - the show name is already self-explanatory as the mobile card's title, unlike the bare LED dots in every other cell. ?>
-			<td><strong><?php echo esc_html( $show['name'] ); ?></strong></td>
+			<td class="ng-show-cell">
+				<strong><?php echo esc_html( $show['name'] ); ?></strong>
+				<?php self::render_episode_links( $episode ); ?>
+			</td>
 			<?php foreach ( array_keys( self::COLUMNS ) as $step_key ) : ?>
 				<?php self::render_cell( $step_key, $episode, $show ); ?>
 			<?php endforeach; ?>
 		</tr>
+		<?php
+	}
+
+	/**
+	 * The two ways into the selected day's episode: its settings (this plugin's episode screen, with the publishing buttons)
+	 * and its content (the public podcast post in the WordPress editor). The status dots also link to things, but nothing
+	 * about a dot says so. The podcast post only exists once the episode's website page has been published.
+	 */
+	private static function render_episode_links( $episode ) {
+		if ( ! $episode ) {
+			return;
+		}
+		$settings_url = add_query_arg(
+			array( 'page' => Net_Gain_Episode_Detail_Page::SLUG, 'episode_id' => $episode['id'] ),
+			admin_url( 'admin.php' )
+		);
+		$content_id  = $episode['website_post_id'];
+		$content     = $content_id ? get_post( $content_id ) : null;
+		$content_url = ( $content && 'trash' !== $content->post_status && current_user_can( 'edit_post', $content_id ) )
+			? get_edit_post_link( $content_id, 'raw' )
+			: '';
+		?>
+		<span class="ng-episode-links">
+			<?php if ( Net_Gain_REST_Permissions::can_manage_episode( $episode['id'] ) ) : ?>
+				<a href="<?php echo esc_url( $settings_url ); ?>" target="_blank" rel="noopener">Open episode settings</a>
+			<?php endif; ?>
+			<?php if ( $content_url ) : ?>
+				<a href="<?php echo esc_url( $content_url ); ?>" target="_blank" rel="noopener">Open episode content</a>
+			<?php elseif ( ! $content ) : ?>
+				<span class="ng-episode-links-none">No episode content until the website page is published.</span>
+			<?php endif; ?>
+		</span>
 		<?php
 	}
 
@@ -199,6 +234,7 @@ class Net_Gain_Dashboard_Page {
 			'audio_id'      => (int) get_post_meta( $post->ID, 'ng_audio_attachment_id', true ),
 			'url_captivate' => get_post_meta( $post->ID, 'ng_url_captivate', true ),
 			'url_website'   => get_post_meta( $post->ID, 'ng_url_website', true ),
+			'website_post_id' => (int) get_post_meta( $post->ID, 'ng_website_post_id', true ),
 			'url_youtube'   => get_post_meta( $post->ID, 'ng_url_youtube', true ),
 			'linkedin_urn'  => (string) get_post_meta( $post->ID, 'ng_linkedin_post_urn', true ),
 		);
