@@ -129,6 +129,88 @@ class FlattenTests(unittest.TestCase):
         self.assertEqual(tags[0]["note"], "One. Two.")
 
 
+RECAP_SCRIPT = (
+    "Here's the latest from Net Gain Edtech. Making news today: a district is hacked.\n\n"
+    "Hackers broke into the Acme district and copied student records, the district said today.\n\n"
+    "Tribal Group, a member of the Net Gain Edtech Index, jumped nineteen percent today after a higher takeover offer.\n\n"
+    "A state board adopted a rule today limiting how vendors may use student data.\n\n"
+    "The markets were good for edtech today. The Net Gain Edtech Index, our list of leading companies, closed up. "
+    "3P Learning is weighing a possible sale of the company.\n\n"
+    "What to watch for tomorrow: E-Rate reply comments are due to the commission.\n\n"
+    "That's Net Gain Edtech for Monday, November thirtieth.\n"
+)
+RULE_Q = "A state board adopted a rule today limiting how vendors may use student data."
+BREACH_Q = "Hackers broke into the Acme district and copied student records, the district said today."
+SALE_Q = "3P Learning is weighing a possible sale of the company."
+ERATE_Q = "What to watch for tomorrow: E-Rate reply comments are due to the commission."
+
+
+def privacy_model(stories, keep_if, calls=None, fail=False):
+    def generate(**kw):
+        if kw["response_schema"] is entities.PRIVACY_SCHEMA:
+            if fail:
+                raise RuntimeError("down")
+            if calls is not None:
+                calls.append(kw["user_content"])
+            blocks = kw["user_content"].split("\n\n")
+            return json.dumps({"decisions": [
+                {"id": n, "keep": keep_if in block, "quote": block.split("\n", 1)[1] if keep_if in block else "", "note": "A rule."}
+                for n, block in enumerate(blocks)]})
+        if kw["response_schema"] is entities.VERIFY_SCHEMA:
+            return json.dumps({"decisions": []})
+        return json.dumps({"stories": stories})
+    return generate
+
+
+class NewsOnlyTopicTests(unittest.TestCase):
+    def test_news_stops_before_the_recap_even_when_a_story_names_the_index(self):
+        news = entities.news_paragraphs(RECAP_SCRIPT, "Net Gain Edtech")
+        self.assertEqual(len(news), 4)
+        self.assertIn("jumped nineteen percent", news[2])
+        self.assertNotIn("3P Learning", " ".join(news))
+
+    def test_without_an_index_recap_the_calendar_and_signoff_still_end_the_news(self):
+        script = "Intro here.\n\nStory one is here.\n\nWhat to watch for Monday: a vote.\n\nThat's Net Gain Edtech for Friday."
+        self.assertEqual(entities.news_paragraphs(script, "Net Gain Edtech"), ["Intro here.", "Story one is here."])
+
+    def test_topics_from_the_recap_or_calendar_are_dropped_but_names_there_are_kept(self):
+        stories = [story(tag("Edtech mergers and acquisitions", "topic", SALE_Q), tag("E-Rate program", "topic", ERATE_Q),
+                         tag("3P Learning", "company", SALE_Q),
+                         tag("Edtech stocks and earnings", "topic",
+                             "Tribal Group, a member of the Net Gain Edtech Index, jumped nineteen percent today after a higher takeover offer."))]
+        report = {}
+        out = entities.extract_entities(privacy_model(stories, "never"), "Net Gain Edtech", "d", RECAP_SCRIPT, {}, report=report)
+        self.assertEqual({t["name"] for t in out if t["kind"] in ("topic", "company")}, {"Edtech stocks and earnings", "3P Learning"})
+        self.assertEqual([why for _n, why in report["dropped"]], ["its quote is not from a news story"] * 2)
+
+    def test_the_renamed_topic(self):
+        self.assertEqual(entities.TOPIC_BY_SLUG["cyberattacks"], "Cyberattacks")
+        self.assertNotIn("ransomware-attacks-on-schools", entities.TOPIC_BY_SLUG)
+
+
+class PrivacyCheckTests(unittest.TestCase):
+    STORIES = [story(tag("Student data privacy", "topic", BREACH_Q, note="breach")),
+               story(tag("Student data privacy", "topic", RULE_Q, note="old note"))]
+
+    def run_check(self, model):
+        out = entities.extract_entities(model, "Net Gain Edtech", "d", RECAP_SCRIPT, {})
+        return [t for t in out if t["slug"] == entities.PRIVACY_SLUG]
+
+    def test_a_breach_report_loses_the_tag_and_a_privacy_story_keeps_it_with_its_own_note(self):
+        calls = []
+        tags = self.run_check(privacy_model(self.STORIES, "adopted a rule", calls))
+        self.assertEqual([(t["evidence"], t["note"]) for t in tags], [(RULE_Q, "A rule.")])
+        self.assertEqual(len(calls), 1)
+
+    def test_a_breach_alone_gets_no_privacy_tag(self):
+        stories = [story(tag("Student data privacy", "topic", BREACH_Q), tag("Cyberattacks", "topic", BREACH_Q))]
+        out = entities.extract_entities(privacy_model(stories, "adopted a rule"), "Net Gain Edtech", "d", RECAP_SCRIPT, {})
+        self.assertEqual([t["name"] for t in out if t["kind"] == "topic"], ["Cyberattacks"])
+
+    def test_if_the_check_cannot_run_the_privacy_tag_is_left_off(self):
+        self.assertEqual(self.run_check(privacy_model(self.STORIES + [story(tag("Cyberattacks", "topic", BREACH_Q))], "x", fail=True)), [])
+
+
 class KindTests(unittest.TestCase):
     def test_school_districts_are_places_even_when_labelled_organizations(self):
         for name in ("Burnaby School District", "Richmond Public Schools", "Frederick County Public Schools", "Oneonta City School District"):

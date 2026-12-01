@@ -210,7 +210,7 @@ class Net_Gain_Entities {
 	public static function topic_blurbs() {
 		return array(
 			'k-12-ai-policy'                  => 'Board policies, state frameworks, bans, safety standards and lawsuits about how AI may be used in schools.',
-			'ransomware-attacks-on-schools'   => 'Cyberattacks, ransomware, data-theft claims and breaches at schools, districts, colleges and education technology vendors.',
+			'cyberattacks'                    => 'Cyberattacks, ransomware, data-theft claims and breaches at schools, districts, colleges and education technology vendors.',
 			'student-data-privacy'            => 'Laws, privacy statements, lawsuits and investigations about how student and staff data is collected, shared and protected.',
 			'e-rate-program'                  => 'The FCC’s E-Rate school and library connectivity funding program: rules, proceedings, comment deadlines and funding.',
 			'edtech-mergers-and-acquisitions' => 'Announced, completed and pending acquisitions, mergers and takeover bids involving education and education technology companies.',

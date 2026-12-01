@@ -110,9 +110,16 @@ class Net_Gain_Topic_Pages {
 		return Net_Gain_Entities::topic( $show, $slug );
 	}
 
+	/** Topics that have been renamed: old slug => new slug. The old address redirects for good. */
+	const RENAMED = array( 'ransomware-attacks-on-schools' => 'cyberattacks' );
+
 	public static function check_topic() {
 		if ( ! self::is_topics_page() || '' === self::topic_slug() ) {
 			return;
+		}
+		if ( isset( self::RENAMED[ self::topic_slug() ] ) ) {
+			wp_safe_redirect( home_url( '/' . self::show_slug() . '/' . self::PAGE_SLUG . '/' . self::RENAMED[ self::topic_slug() ] . '/' ), 301 );
+			exit;
 		}
 		if ( null === self::current_topic() ) {
 			global $wp_query;

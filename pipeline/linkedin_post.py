@@ -37,7 +37,7 @@ MAX_HASHTAGS = 5
 # entry adds nothing. The show's own tags are never displaced by these.
 TOPIC_HASHTAGS = {
     "k-12-ai-policy": ["AI"],
-    "ransomware-attacks-on-schools": ["cybersecurity"],
+    "cyberattacks": ["cybersecurity"],
     "student-data-privacy": ["dataprivacy"],
     "e-rate-program": ["ERate"],
     "edtech-mergers-and-acquisitions": ["MergersAndAcquisitions"],

@@ -81,7 +81,7 @@ class Hashtags(unittest.TestCase):
         self.assertEqual(lp.choose_hashtags(many, [{"kind": "topic", "slug": "k-12-ai-policy"}]), many)
 
     def test_topic_tags_fill_up_to_five(self):
-        entities = [{"kind": "topic", "slug": "ransomware-attacks-on-schools"}, {"kind": "topic", "slug": "k-12-ai-policy"},
+        entities = [{"kind": "topic", "slug": "cyberattacks"}, {"kind": "topic", "slug": "k-12-ai-policy"},
                     {"kind": "topic", "slug": "e-rate-program"}]
         self.assertEqual(lp.choose_hashtags(["education", "edtech", "K12"], entities), ["education", "edtech", "K12", "cybersecurity", "AI"])
 

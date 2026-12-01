@@ -49,6 +49,34 @@ def model(openings, audits):
     return fake, log
 
 
+class HeadlineCaseTests(unittest.TestCase):
+    def check(self, before, after):
+        self.assertEqual(lc.headline_case(before), after)
+        self.assertEqual(before.lower(), after.lower())          # only capitalization ever changes
+
+    def test_the_lines_that_were_published_mismatched_now_match(self):
+        self.check("Siegel Family Endowment earmarks 28 million dollars for edtech",
+                   "Siegel Family Endowment Earmarks 28 Million Dollars for Edtech")
+        self.check("Boxlight Shares Plunge as Nasdaq Trading-Suspension Deadline Arrives",
+                   "Boxlight Shares Plunge as Nasdaq Trading-Suspension Deadline Arrives")
+        self.check(lc.MARKET_TODAY, "Today's Movement of Top Public Edtech Company Share Prices")
+        self.check(lc.MARKET_LATER, "How Top Public Edtech Company Share Prices Moved")
+
+    def test_names_and_styled_words_are_left_alone(self):
+        self.check("iPad and edX deals at xAI, ICO says in UK", "iPad and edX Deals at xAI, ICO Says in UK")
+        self.check("K\u201112 buyers weigh i-Ready and netgain.news for $28M", "K\u201112 Buyers Weigh i-Ready and netgain.news for $28M")
+
+    def test_small_words_and_compounds(self):
+        self.check("The back-to-school opt-in plan As written", "The Back-to-School Opt-In Plan as Written")
+        self.check("Texas: a vote on AI-powered tutors to wait for", "Texas: A Vote on AI-Powered Tutors to Wait For")
+        self.check("Boxlight closes Series A round", "Boxlight Closes Series A Round")
+        self.check('states sue over "the chatbot" - an update', 'States Sue Over "the Chatbot" - An Update')
+
+    def test_empty_text(self):
+        self.assertEqual(lc.headline_case(""), "")
+        self.assertEqual(lc.headline_case(None), "")
+
+
 class FormatTests(unittest.TestCase):
     def test_the_post_is_the_operators_format_line_for_line(self):
         self.assertEqual(lc.assemble(OPENING, NAMES, TAGGED, 267, same_day=True), "\n".join([
@@ -57,8 +85,8 @@ class FormatTests(unittest.TestCase):
             f"\u25b6 Listen (4\u00bd minutes) or transcript: {TAGGED}",
             "",
             "Also in our edtech newscast today:",
-            *[f"\u2022 {name}" for name in NAMES[1:]],
-            "\u2022 Today's movement of top public edtech company share prices",
+            *[f"\u2022 {lc.headline_case(name)}" for name in NAMES[1:]],
+            "\u2022 Today's Movement of Top Public Edtech Company Share Prices",
             "",
             "And what each development means for people working in education.",
             "",
@@ -73,7 +101,7 @@ class FormatTests(unittest.TestCase):
         text = lc.assemble(None, NAMES, TAGGED, 267, same_day=True)
         self.assertTrue(text.startswith("Today: " + NAMES[0] + "\n"))
         self.assertEqual(text.count(NAMES[0]), 1)
-        self.assertIn("\u2022 " + NAMES[1], text)
+        self.assertIn("\u2022 " + lc.headline_case(NAMES[1]), text)
 
     def test_a_post_made_after_the_episodes_day_never_says_today(self):
         text = lc.assemble(OPENING, NAMES, TAGGED, 267, same_day=False)

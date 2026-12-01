@@ -6,17 +6,19 @@ The words of an episode's LinkedIn post (operator's format, 2026-11-28). The pos
     ▶ Listen (4½ minutes) or transcript: <link>
 
     Also in our edtech newscast today:
-    • <story 2's name>
-    • <story 3's name ...>
-    • Today's movement of top public edtech company share prices
+    • <Story 2's Name, in Headline Case>
+    • <Story 3's Name ...>
+    • Today's Movement of Top Public Edtech Company Share Prices
 
     And what each development means for people working in education.
 
     A new episode every weekday after markets close.
 
 The fixed lines are the operator's own and always appear. The first story is told by the top line, so the bullets are the
-other stories' names, word for word: the
-captions of its source links (`ng_story_links`), which the editor has already read, so nothing there is rewritten.
+other stories' names: the
+captions of its source links (`ng_story_links`), which the editor has already read, so their words are never rewritten.
+Editors write some captions as headlines and some as sentences, so every bullet is put in headline case (operator's request,
+2026-11-30); only capitalization changes.
 Claude writes only the "Today:" sentence, from the final script, and a second, independent call checks it: nothing the
 script does not say, a present-tense main verb, no little-known acronyms, and something beyond the headline the reader
 already sees on the link card. If no sentence passes, the first story's name takes its place.
@@ -27,6 +29,7 @@ settings).
 
 import json
 import logging
+import re
 
 from metadata_generation import find_style_problems
 from text_rules import K12_PROMPT_RULE
@@ -83,6 +86,51 @@ AUDIT_SCHEMA = {
 
 class LinkedInCopyError(RuntimeError):
     pass
+
+
+# Headline case, Associated Press style: these stay lower-case unless they open or close the line or follow a colon or dash.
+MINOR_WORDS = {"a", "an", "and", "as", "at", "but", "by", "for", "if", "in", "nor", "of", "on", "or", "per", "the", "to", "via", "vs"}
+# An "A" after one of these is a label, not the article ("Series A").
+_BEFORE_LETTER_A = {"series", "plan", "title", "grade", "class", "part", "schedule", "appendix"}
+_DASHES = "-\u2010\u2011\u2012\u2013\u2014"
+
+
+def _cased(part, minor):
+    """One word, or one side of a hyphenated word. Anything already styled (an acronym, iPad, edX, 28M, a web address) is
+    left exactly as it is."""
+    letters = [i for i, char in enumerate(part) if char.isalpha()]
+    if not letters:
+        return part
+    first = letters[0]
+    if any(char.isupper() for char in part[first + 1:]) or any(char.isdigit() for char in part) or re.search(r"[A-Za-z]{2}\.[A-Za-z]{2}", part):
+        return part
+    if minor and part.strip("\"'()[]\u2018\u2019\u201c\u201d.,:;!?").lower() in MINOR_WORDS:
+        return part.lower()
+    return part[:first] + part[first].upper() + part[first + 1:]
+
+
+def headline_case(text):
+    """The line in headline case. Only capitalization ever changes."""
+    words = str(text or "").split(" ")
+    spoken = [i for i, word in enumerate(words) if any(char.isalnum() for char in word)]
+    out, previous = [], ""
+    for position, word in enumerate(words):
+        opens = bool(spoken) and position in (spoken[0], spoken[-1]) or previous.endswith((":", "\u2014", "\u2013")) or previous == "-"
+        label = word.strip(".,:;!?\"'") == "A" and previous.lower().strip(".,:;") in _BEFORE_LETTER_A
+        parts = re.split(f"([{_DASHES}])", word)
+        sides = [i for i, part in enumerate(parts) if i % 2 == 0 and part]
+        for index in sides:
+            if label or (len(sides) > 1 and index == sides[0] and parts[index] == "i"):      # i-Ready
+                continue
+            if len(sides) == 1:
+                minor = not opens
+            else:      # Back-to-School, Opt-In: only a small word in the middle of a compound stays lower-case
+                minor = index not in (sides[0], sides[-1])
+            parts[index] = _cased(parts[index], minor)
+        out.append("".join(parts))
+        if word:
+            previous = word
+    return " ".join(out)
 
 
 def story_names(links):
@@ -209,7 +257,7 @@ def assemble(opening, names, url, seconds, same_day):
     first = opening or names[0]
     length = minutes_label(seconds)
     listen = f"▶ Listen ({length}) or transcript: {url}" if length else f"▶ Listen or transcript: {url}"
-    bullets = [*names[1:], MARKET_TODAY if same_day else MARKET_LATER]
+    bullets = [headline_case(name) for name in (*names[1:], MARKET_TODAY if same_day else MARKET_LATER)]
     return "\n\n".join([
         (OPENING_PREFIX if same_day else "") + first,
         listen,

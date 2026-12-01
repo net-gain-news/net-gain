@@ -57,7 +57,11 @@ Check ad slots through the API (`GET /media/{id}/slots/`), never in Captivate's 
 
 ## LinkedIn: what a post is made of
 
-`tick.linkedin_text` builds each post (`linkedin_copy.py`). The top line is one sentence about the first story, written from the final script and checked by a second call; if none passes, the first story's name is used. The bullets are the other stories' names exactly as the editor left them (`ng_story_links`, the "Source stories" box), followed by the market line; the other lines are fixed. "Today" is dropped from a post made after the episode's own day. The link carries `utm_source=linkedin&utm_medium=social&utm_campaign=daily_newscast`. The picture (`linkedin_art.py`) is the 1200x630 website art cut to 1200x627, with the website's white play button and length box built in; the artwork and logo are not moved. `linkedin_tools.py preview EPISODE_ID` shows a post and saves its picture without posting.
+`tick.linkedin_text` builds each post (`linkedin_copy.py`). The top line is one sentence about the first story, written from the final script and checked by a second call; if none passes, the first story's name is used. The bullets are the other stories' names (`ng_story_links`, the "Source stories" box) followed by the market line, all in headline case (`linkedin_copy.headline_case` changes capitalization only; acronyms and styled names are left alone); the other lines are fixed. "Today" is dropped from a post made after the episode's own day. The link carries `utm_source=linkedin&utm_medium=social&utm_campaign=daily_newscast`. The picture (`linkedin_art.py`) is the 1200x630 website art cut to 1200x627, with the website's white play button and length box built in; the artwork and logo are not moved. `linkedin_tools.py preview EPISODE_ID` shows a post and saves its picture without posting.
+
+## Topic tags
+
+`entities.py` tags each episode. Companies, organizations and places come from the whole spoken script. Topics are a fixed list (`TOPICS`) and are accepted only on a sentence from a news story, never the market recap, the "what to watch" calendar or the sign-off (`news_paragraphs`). A "Student data privacy" tag also has to pass a second check of its whole story (`check_privacy`), so a breach report alone does not get it. Topic page addresses come from the topic's name: renaming one needs the plugin's description (`topic_blurbs`) and redirect (`Net_Gain_Topic_Pages::RENAMED`), the LinkedIn hashtag table, and the stored tags.
 
 ## Testing
 

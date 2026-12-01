@@ -24,6 +24,12 @@ supporting story (M&A on a day with no deal). This version fixes that in code, n
   5. The cap is 32 tags (the site shows the best few as chips; the rest feed the topic pages). The first run capped at 16 and the
      cap bound on 35 of 42 episodes, silently dropping the places that sort last.
 
+Tagging review (2026-11-30): "the daily market recap is no reason for a topic" was only a line in the prompt, so quotes from
+the recap and the closing calendar still produced topic tags (mergers on a day with no deal story; stocks on most days).
+Code now accepts a topic only on a sentence from a news story (news_paragraphs). Privacy tags had gone to plain breach
+reports, so each one now gets a second look at its whole story (check_privacy). Companies, organizations and places are
+still tagged from the whole script.
+
 Standing rules kept in code: the model reads the SPOKEN script only (the numbered "Stories & links" captions can carry a name an
 editor deliberately cut from the narration); individual people and criminal groups are never tags; the home country and the
 show's sponsor are never tags; extraction is enrichment, so ensure_entities() never raises.
@@ -50,8 +56,9 @@ MAX_CANDIDATES = 40
 # A new topic is added here (and its blurb in the plugin's Net_Gain_Entities::topic_blurbs()) on purpose, never by the model.
 TOPICS = {
     "K-12 AI policy": "Rules, policies, guidance, legislation or official positions on how AI may be used in or around schools: board policies, state frameworks, bans, safety standards, lawsuits over AI. A vendor's AI feature launch alone is NOT policy.",
-    "Ransomware attacks on schools": "A cyberattack, ransomware incident, data-theft claim or breach at a school, district, college or education technology vendor, including its follow-ups, arrests, lawsuits and notifications.",
-    "Student data privacy": "Laws, privacy statements, lawsuits or investigations about how student or staff personal data is collected, shared or protected. A report of a breach alone belongs under cyberattacks, not here.",
+    # "Ransomware attacks on schools" until 2026-11-30; most of what it held was other kinds of attack. The plugin redirects the old page.
+    "Cyberattacks": "A cyberattack, ransomware incident, phishing campaign, data-theft claim or breach at a school, district, college or education technology vendor, including its follow-ups, arrests, lawsuits and notifications.",
+    "Student data privacy": "A story about the rules or practices for collecting, using, sharing or protecting student or staff personal data: a privacy law, regulation, standard or policy; a privacy statement; or a lawsuit, court filing, ruling or regulator investigation about that. A report of a breach or attack (what was taken, who was affected, notices sent, advice that follows) belongs under Cyberattacks, not here.",
     "E-Rate program": "The FCC's E-Rate school and library connectivity funding program: its rules, proceedings, comment deadlines and funding.",
     "Edtech mergers and acquisitions": "An announced, completed or progressing acquisition, merger, takeover bid or sale of an education or education technology company. Share-price moves, earnings or financing alone do NOT count.",
     "Edtech stocks and earnings": "A specific company's earnings report, guidance change, analyst action or notable share-price move (about 5% or more, or one the script explains) at a publicly traded education company. The routine daily Net Gain Edtech Index recap at the end of every episode does NOT count by itself: tag this only when the script reports one of those specific developments.",
@@ -91,6 +98,34 @@ def spoken_script(final_script):
     while body and (not body[-1].strip() or _HEADING_LINE.match(body[-1].strip().strip("*_ ")) or set(body[-1].strip()) <= set("-*–—_ ")):
         body.pop()
     return "\n".join(body).strip()
+
+
+def news_paragraphs(final_script, show_name):
+    """
+    The paragraphs that report news: the opening preview and the stories. Every script goes on to the market recap, the
+    "what to watch" calendar and the sign-off, and none of those is a reason for a topic. The recap is the last paragraph
+    before the calendar that names the show's index and speaks of the market (a story may mention the index in passing).
+    A script with none of these markers is all news.
+    """
+    script = spoken_script(final_script)
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", script) if p.strip()]
+    if len(paragraphs) < 3:
+        paragraphs = [p.strip() for p in script.split("\n") if p.strip()]
+    words = str(show_name or "").split()
+    signoff = r"that.s\s+" + r"\s+".join(map(re.escape, words)) + r"\s+for\b" if words else r"(?!)"
+    end = len(paragraphs)
+    for index, paragraph in enumerate(paragraphs):
+        if index and re.match(r"\W*(?:what to watch\b|" + signoff + ")", paragraph, re.I):
+            end = index
+            break
+    index_name = r"\s+".join(map(re.escape, words + ["Index"]))
+    recap = [i for i in range(1, end) if re.search(index_name, paragraphs[i], re.I) and re.search(r"\bmarkets?\b", paragraphs[i], re.I)]
+    if recap:
+        end = recap[-1]
+    else:
+        opening = r"\W*the\s+(?:[\w-]+\s+){0,2}markets\s+(?:were|trended)\b"
+        end = next((i for i in range(1, end) if re.match(opening, paragraphs[i], re.I)), end)
+    return paragraphs[:end]
 
 
 def norm(text):
@@ -165,8 +200,10 @@ def build_system_prompt(show_name):
         "- topic: ONLY a topic from this fixed list, spelled exactly as written, and ONLY when the story is mainly about it as the "
         "definition says:\n" + _topic_lines() + "\n\n"
         "RULES\n"
-        "- A topic must discriminate: it belongs on an episode only when that episode has a story or item that is mainly about it. "
-        "Recurring segments that appear in every episode (the daily market recap, the closing calendar) are not reasons for a topic.\n"
+        "- A topic must discriminate: it belongs on an episode only when that episode has a NEWS STORY that is mainly about it. "
+        "Topics NEVER come from the daily market recap, the closing \"what to watch\" calendar or the sign-off, however newsworthy "
+        "the line; companies, organizations and places named there are still tagged. A topic's `quote` must be a sentence from "
+        "the news story itself.\n"
         "- Every tag needs `quote`: ONE sentence copied EXACTLY, character for character, from the script that shows why the tag "
         "applies (at most 40 words). If you cannot copy a sentence that supports the tag, do not give the tag.\n"
         "- NEVER tag an individual person, and never a criminal group, ransomware gang or threat actor. Those names are an "
@@ -265,12 +302,14 @@ def _tag(name, kind, note="", parent="", level="", evidence=""):
     return {"name": name, "slug": slugify(name), "kind": kind, "note": note, "parent": parent, "level": level, "evidence": evidence}
 
 
-def flatten_and_verify(raw, script, known=None, dropped=None):
+def flatten_and_verify(raw, script, known=None, dropped=None, news=None):
     """The model's per-story tags as one deduplicated list. Every tag has a verified quote and a supported name, topics are on the
-    fixed list, known spellings are restored. Anything that fails is dropped and (when `dropped` is a list) recorded."""
+    fixed list, known spellings are restored. `news`, when given, is the text of the news stories: a topic's quote must come
+    from it. Anything that fails is dropped and (when `dropped` is a list) recorded."""
     known = known or {}
     by_slug = {slugify(n): n for n in known}
     script_n = norm(script)
+    news_n = None if news is None else norm(news)
     tags, order = {}, []
 
     def drop(name, why):
@@ -302,6 +341,9 @@ def flatten_and_verify(raw, script, known=None, dropped=None):
                 name = by_slug[slug]
             if not quote_in_script(quote, script_n):
                 drop(name, "its quote is not in the script")
+                continue
+            if kind == "topic" and news_n is not None and not quote_in_script(quote, news_n):
+                drop(name, "its quote is not from a news story")
                 continue
             level = item.get("level") if item.get("level") in LEVELS else ""
             if kind != "topic" and not inferred_place(name, kind, level) and not name_supported(name, quote):
@@ -427,6 +469,89 @@ def verify_candidates(anthropic_generate, candidates):
     return kept
 
 
+# ------------------------------------------------------------------ the second look at privacy tags
+
+PRIVACY_SLUG = "student-data-privacy"
+
+PRIVACY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "decisions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, "keep": {"type": "boolean"}, "quote": {"type": "string"}, "note": {"type": "string"}},
+                "required": ["id", "keep", "quote", "note"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["decisions"],
+    "additionalProperties": False,
+}
+
+
+def build_privacy_prompt():
+    return (
+        'You decide whether each news story belongs under the topic "Student data privacy". Be strict: when in doubt, keep=false.\n'
+        "Judge the story by what it is mainly about. keep=true only when a MAIN point of the story is one of these, about student or "
+        "staff personal data:\n"
+        "(a) a law, regulation, standard, official policy, contract term or research on rules for how that data may be collected, "
+        "used, shared or protected;\n"
+        "(b) a privacy statement, or a company's or school's own data-collection or data-sharing practice (not a security failure);\n"
+        "(c) a lawsuit, court filing, ruling or regulator's investigation or enforcement action about how that data was collected, "
+        "used, shared or protected.\n"
+        "keep=false for a report of a breach, attack, leak or ransom demand: what was taken, who and how many were affected, notices "
+        "to people, identity protection, police or regulators being told or not told, and breach notices filed with authorities. "
+        "keep=false when privacy comes up only in the advice to the audience, in passing, or as one item in a list of subjects. "
+        "A qualifying detail inside a story about something else does not count: for example an identity check mentioned in a "
+        "product launch, a safety campaign that notes a tool was switched on without permission, or a technology policy that "
+        "lists privacy among the things districts must address. "
+        "keep=false for stories about children's safety or harmful content that are not about their personal data.\n"
+        "When keep=true, `quote` is ONE sentence copied EXACTLY from the story that shows (a), (b) or (c), never the advice "
+        "to the audience, and `note` is ONE factual sentence, at most 35 words, on what the story reported about it, using only "
+        "the story: no opinion, no names of individuals, no URLs. When keep=false, leave `quote` and `note` empty. "
+        f"{K12_PROMPT_RULE}"
+    )
+
+
+def check_privacy(anthropic_generate, raw, news):
+    """
+    The model's tags with each privacy tag confirmed against its whole story, or removed. A confirmed tag takes the checker's
+    sentence and note, so both describe the privacy news and not a breach told beside it. If the check cannot run, the
+    privacy tags are left off.
+    """
+    items = [(story, item) for story in (raw or {}).get("stories") or [] for item in story.get("tags") or []
+             if item.get("kind") == "topic" and slugify(str(item.get("name") or "")) == PRIVACY_SLUG]
+    if not items:
+        return raw
+    paragraphs, pending = [], {}
+    for _story, item in items:
+        found = next((p for p in news if quote_in_script(item.get("quote"), norm(p))), None)
+        if found is None:
+            continue
+        if found not in paragraphs:
+            paragraphs.append(found)
+        pending.setdefault(paragraphs.index(found), []).append(item)
+    approved = {}
+    if paragraphs:
+        try:
+            listing = "\n\n".join(f"STORY {number}:\n{paragraph}" for number, paragraph in enumerate(paragraphs))
+            text = anthropic_generate(system=build_privacy_prompt(), user_content=listing, tools=[], response_schema=PRIVACY_SCHEMA)
+            for decision in json.loads(text).get("decisions") or []:
+                number = decision.get("id")
+                if decision.get("keep") and number in pending and quote_in_script(decision.get("quote"), norm(paragraphs[number])):
+                    for item in pending[number]:
+                        approved[id(item)] = dict(item, quote=decision["quote"], note=decision.get("note") or item.get("note"))
+        except Exception:
+            logger.warning("The privacy check failed; the episode gets no privacy tag.", exc_info=True)
+    rejected = {id(item) for _story, item in items} - set(approved)
+    if rejected:
+        logger.info("Privacy check removed %d tag(s).", len(rejected))
+    return {"stories": [dict(story, tags=[approved.get(id(item), item) for item in story.get("tags") or [] if id(item) not in rejected])
+                        for story in (raw or {}).get("stories") or []]}
+
+
 # ------------------------------------------------------------------ putting it together
 
 _PRIORITY = {"topic": 0, "company": 1, "organization": 2, "place": 3}
@@ -451,7 +576,9 @@ def extract_entities(anthropic_generate, show_name, episode_date, final_script, 
         response_schema=RESPONSE_SCHEMA,
     )
     dropped = []
-    tags = flatten_and_verify(json.loads(text), script, known, dropped)
+    news = news_paragraphs(final_script, show_name)
+    raw = check_privacy(anthropic_generate, json.loads(text), news)
+    tags = flatten_and_verify(raw, script, known, dropped, news="\n\n".join(news))
     model_count = len(tags)
 
     added = []
