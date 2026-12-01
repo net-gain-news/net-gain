@@ -35,6 +35,7 @@ MAX_HASHTAGS = 5
 
 # Extra hashtags for the episode's topics (the fixed topic list in entities.TOPICS, keyed by the topic's slug). A topic with no
 # entry adds nothing. The show's own tags are never displaced by these.
+# Funding has none: the topic covers grants too, so no investment tag fits all of it.
 TOPIC_HASHTAGS = {
     "k-12-ai-policy": ["AI"],
     "cyberattacks": ["cybersecurity"],
@@ -42,7 +43,6 @@ TOPIC_HASHTAGS = {
     "e-rate-program": ["ERate"],
     "edtech-mergers-and-acquisitions": ["MergersAndAcquisitions"],
     "edtech-stocks-and-earnings": ["stockmarket"],
-    "edtech-funding-and-investment": ["VentureCapital"],
     "student-online-safety": ["onlinesafety"],
 }
 
