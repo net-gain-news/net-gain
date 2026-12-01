@@ -66,6 +66,10 @@ class HeadlineCaseTests(unittest.TestCase):
         self.check("iPad and edX deals at xAI, ICO says in UK", "iPad and edX Deals at xAI, ICO Says in UK")
         self.check("K\u201112 buyers weigh i-Ready and netgain.news for $28M", "K\u201112 Buyers Weigh i-Ready and netgain.news for $28M")
 
+    def test_a_capital_the_editor_gave_a_possible_verb_part_stays(self):
+        self.check("Maryland School Board Candidates Weigh In on AI", "Maryland School Board Candidates Weigh In on AI")
+        self.check("Candidates weigh in on AI", "Candidates Weigh in on AI")
+
     def test_small_words_and_compounds(self):
         self.check("The back-to-school opt-in plan As written", "The Back-to-School Opt-In Plan as Written")
         self.check("Texas: a vote on AI-powered tutors to wait for", "Texas: A Vote on AI-Powered Tutors to Wait For")

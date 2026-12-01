@@ -90,6 +90,8 @@ class LinkedInCopyError(RuntimeError):
 
 # Headline case, Associated Press style: these stay lower-case unless they open or close the line or follow a colon or dash.
 MINOR_WORDS = {"a", "an", "and", "as", "at", "but", "by", "for", "if", "in", "nor", "of", "on", "or", "per", "the", "to", "via", "vs"}
+# These can also be part of a verb ("Candidates Weigh In"), which code cannot tell apart: a capital the editor gave them stays.
+_MAY_BE_VERB = {"in", "on", "by"}
 # An "A" after one of these is a label, not the article ("Series A").
 _BEFORE_LETTER_A = {"series", "plan", "title", "grade", "class", "part", "schedule", "appendix"}
 _DASHES = "-\u2010\u2011\u2012\u2013\u2014"
@@ -104,8 +106,9 @@ def _cased(part, minor):
     first = letters[0]
     if any(char.isupper() for char in part[first + 1:]) or any(char.isdigit() for char in part) or re.search(r"[A-Za-z]{2}\.[A-Za-z]{2}", part):
         return part
-    if minor and part.strip("\"'()[]\u2018\u2019\u201c\u201d.,:;!?").lower() in MINOR_WORDS:
-        return part.lower()
+    bare = part.strip("\"'()[]\u2018\u2019\u201c\u201d.,:;!?").lower()
+    if minor and bare in MINOR_WORDS:
+        return part if bare in _MAY_BE_VERB and part[first].isupper() else part.lower()
     return part[:first] + part[first].upper() + part[first + 1:]
 
 
