@@ -142,6 +142,20 @@ def get_video_snippet(service, video_id):
     return items[0].get("snippet") if items else None
 
 
+def get_view_counts(service, video_ids):
+    """{video_id: views} for the given videos (50 per call, 1 quota unit each call); ids YouTube does not return are left out."""
+    counts = {}
+    ids = [v for v in video_ids if v]
+    for start in range(0, len(ids), 50):
+        response = _execute_with_retry(service.videos().list(part="statistics", id=",".join(ids[start:start + 50])))
+        for item in response.get("items") or []:
+            try:
+                counts[item["id"]] = int((item.get("statistics") or {}).get("viewCount", 0))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return counts
+
+
 def update_video_snippet(service, video_id, snippet):
     """
     Edits a published video's title/description/tags in place (needs the youtube.force-ssl scope, which the OAuth
