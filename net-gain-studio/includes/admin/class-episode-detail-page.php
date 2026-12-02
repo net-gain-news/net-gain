@@ -50,7 +50,11 @@ class Net_Gain_Episode_Detail_Page {
 			<h2>Script</h2>
 			<p>Status: <strong><?php echo esc_html( $step_status['script_reviewed']['status'] ?? 'pending' ); ?></strong></p>
 			<p>
-				<a class="button" href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Script_Review_Page::SLUG, 'episode_id' => $episode_id ), admin_url( 'admin.php' ) ) ); ?>">Open Script Review</a>
+				<?php if ( 'ready' === Net_Gain_Step_Status::script_phase( $step_status ) ) : ?>
+					<a class="button" href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Script_Review_Page::SLUG, 'episode_id' => $episode_id ), admin_url( 'admin.php' ) ) ); ?>">Open Script Review</a>
+				<?php else : ?>
+					<em><?php echo 'writing' === Net_Gain_Step_Status::script_phase( $step_status ) ? 'The script is being written - Script Review opens once it is ready.' : 'No script yet - Script Review opens once one has been written.'; ?></em>
+				<?php endif; ?>
 				<?php self::render_trigger_button( $show_id, $episode_date, 'generate_script', 'script_generated', $step_status, 'Generate Script', 'Regenerate Script' ); ?>
 			</p>
 

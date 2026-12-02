@@ -189,7 +189,7 @@ class Net_Gain_Dashboard_Page {
 		switch ( $step_key ) {
 			case 'script_generated':
 			case 'script_reviewed':
-				return $review_url;
+				return 'ready' === Net_Gain_Step_Status::script_phase( $episode['step_status'] ) ? $review_url : '';
 			case 'audio_received':
 				return $episode['audio_id'] ? wp_get_attachment_url( $episode['audio_id'] ) : '';
 			case 'metadata_generated':

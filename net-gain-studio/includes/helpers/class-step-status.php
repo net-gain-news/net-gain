@@ -67,6 +67,25 @@ class Net_Gain_Step_Status {
 		return in_array( $status, self::STATUSES, true );
 	}
 
+	/**
+	 * Where the script is in its life, from the script_generated step alone:
+	 * 'ready' (drafted - done, or degraded when suspiciously short, which the
+	 * host still gets to see), 'writing' (the pipeline has started and has not
+	 * finished), 'failed', or 'waiting' (not started). Everything that offers
+	 * the host the review screen asks this, so a blank draft is never shown;
+	 * the pipeline writes the draft before it marks the step done.
+	 */
+	public static function script_phase( $step_status ) {
+		$status = is_array( $step_status ) && isset( $step_status['script_generated']['status'] ) ? $step_status['script_generated']['status'] : 'pending';
+		if ( 'done' === $status || 'degraded' === $status ) {
+			return 'ready';
+		}
+		if ( 'in_progress' === $status ) {
+			return 'writing';
+		}
+		return 'failed' === $status ? 'failed' : 'waiting';
+	}
+
 	public static function default_status() {
 		$status = array();
 		foreach ( self::STEPS as $step ) {

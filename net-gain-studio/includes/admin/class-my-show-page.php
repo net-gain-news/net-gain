@@ -62,8 +62,18 @@ class Net_Gain_My_Show_Page {
 				<p>No episode ready yet — waiting on script generation.</p>
 
 			<?php elseif ( ! in_array( $reviewed, array( 'done', 'degraded' ), true ) ) : ?>
-				<p>Today's script (<?php echo esc_html( get_post_meta( $episode->ID, 'ng_episode_date', true ) ); ?>) is ready for review.</p>
-				<a class="button button-primary" href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Script_Review_Page::SLUG, 'episode_id' => $episode->ID ), admin_url( 'admin.php' ) ) ); ?>">Review Script</a>
+				<?php $script_phase = Net_Gain_Step_Status::script_phase( $step_status ); ?>
+				<?php if ( 'ready' === $script_phase ) : ?>
+					<p>Today's script (<?php echo esc_html( get_post_meta( $episode->ID, 'ng_episode_date', true ) ); ?>) is ready for review.</p>
+					<a class="button button-primary" href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Script_Review_Page::SLUG, 'episode_id' => $episode->ID ), admin_url( 'admin.php' ) ) ); ?>">Review Script</a>
+				<?php elseif ( 'writing' === $script_phase ) : ?>
+					<p><strong>Today's script is being written.</strong> This usually takes a few minutes. The Review Script button appears here as soon as it is ready - this page checks for it on its own.</p>
+					<?php self::render_script_refresh(); ?>
+				<?php elseif ( 'failed' === $script_phase ) : ?>
+					<p>Today's script could not be written. The studio team has been told. There is nothing to review yet.</p>
+				<?php else : ?>
+					<p>Today's script has not been started yet. The Review Script button appears here once it has been written.</p>
+				<?php endif; ?>
 
 			<?php elseif ( 'finalized' === $state ) : ?>
 				<p><?php echo esc_html( self::finalized_message( $show_id, $episode->ID, $step_status ) ); ?></p>
@@ -72,8 +82,15 @@ class Net_Gain_My_Show_Page {
 			<?php else : /* script reviewed, audio not yet received */ ?>
 				<?php $scheduled = 'scheduled' === get_post_meta( $show_id, 'ng_publish_mode', true ); ?>
 				<p>Script reviewed. Uploading today's recording <?php echo $scheduled ? 'queues the episode for the show\'s scheduled publish time' : 'publishes the episode right away'; ?> - there is no waiting period, so check the file first. You can keep editing the script until you upload.</p>
+				<?php $script_rewriting = 'writing' === Net_Gain_Step_Status::script_phase( $step_status ); ?>
+				<?php if ( $script_rewriting ) : ?>
+					<p><strong>The script is being rewritten.</strong> Edit Script returns here when it is done.</p>
+					<?php self::render_script_refresh(); ?>
+				<?php endif; ?>
 				<p>
+					<?php if ( ! $script_rewriting ) : ?>
 					<a class="button" href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Script_Review_Page::SLUG, 'episode_id' => $episode->ID ), admin_url( 'admin.php' ) ) ); ?>">Edit Script</a>
+					<?php endif; ?>
 					<button type="button" class="button button-primary ng-upload-audio" data-episode-id="<?php echo esc_attr( $episode->ID ); ?>">Upload Audio</button>
 				</p>
 			<?php endif; ?>
@@ -211,6 +228,16 @@ class Net_Gain_My_Show_Page {
 		}
 		$last = array_pop( $names );
 		return implode( ', ', $names ) . ' and ' . $last;
+	}
+
+	/** Reloads the screen every 30 seconds while a script is being written, so the button appears without the host refreshing. Once per page, however many shows it lists. */
+	private static function render_script_refresh() {
+		static $printed = false;
+		if ( $printed ) {
+			return;
+		}
+		$printed = true;
+		echo '<script>setTimeout(function(){location.reload();},30000);</script>';
 	}
 
 	private static function current_episode_for_show( $show_id ) {

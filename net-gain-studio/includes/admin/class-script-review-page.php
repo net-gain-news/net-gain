@@ -31,6 +31,13 @@ class Net_Gain_Script_Review_Page {
 		$review_status = $step_status['script_reviewed']['status'] ?? 'pending';
 		$review_note   = $step_status['script_reviewed']['note'] ?? '';
 
+		// A bookmarked or typed address must not open an empty editor while the script is still being written.
+		if ( 'ready' !== Net_Gain_Step_Status::script_phase( $step_status ) ) {
+			echo '<div class="wrap ng-script-review"><h1>Script Review — ' . esc_html( $episode->post_title ) . '</h1>';
+			echo '<p>This script is not ready for review yet. Return to My Show - the Review Script button appears there once it has been written.</p></div>';
+			return;
+		}
+
 		self::render_notices();
 		?>
 		<div class="wrap ng-script-review">
