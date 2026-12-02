@@ -27,7 +27,6 @@ SILENCE_NOISE_DB = -38
 SILENCE_MIN_SECONDS = 0.35
 
 MATCH_WORDS = 10           # how many opening words of a paragraph are looked for
-MATCH_WINDOW = 14          # in how many spoken words after a candidate start
 MATCH_MIN_FRACTION = 0.6   # of the opening words that must be found for a start to count
 MIN_CHAPTER_SECONDS = 10.0 # YouTube's own minimum
 MAX_DRIFT_FRACTION = 0.25  # a found start may differ from the word-count estimate by this much of the episode
@@ -162,6 +161,21 @@ def _tokens(text):
     return [t for t in (normalise(w) for w in str(text or "").split()) if t]
 
 
+def _match_score(spoken, index, opening):
+    """
+    How well the spoken words from `index` follow the paragraph's opening words, in order: each opening word counts when it is
+    spoken at its own place or one place either side (the speech service drops or adds a word now and then, and writes "fifteen
+    hundred" as "1500"). Position matters: a window that merely contains the same words, because the previous paragraph ended on
+    one of them, scores low - that tie is what once put a start two seconds early.
+    """
+    hits = 0
+    for k, token in enumerate(opening):
+        near = spoken[max(0, index + k - 1):index + k + 2]
+        if token in near:
+            hits += 1
+    return hits
+
+
 def locate(words, paragraphs, duration, spoken_word_count=None):
     """
     [(start_second, matched_fraction)] for each paragraph: where its opening words are found in the spoken stream. Starts
@@ -172,18 +186,16 @@ def locate(words, paragraphs, duration, spoken_word_count=None):
     total_words = spoken_word_count or sum(len(_tokens(p)) for p in paragraphs) or 1
     found, floor, consumed = [], 0, 0
     for paragraph in paragraphs:
-        opening = [t for t in _tokens(paragraph)[:MATCH_WORDS]]
-        countable = [t for t in opening if not t.isdigit()]
-        if not countable:
+        opening = [t for t in _tokens(paragraph)[:MATCH_WORDS] if not t.isdigit()]
+        if not opening:
             raise AlignmentError("A paragraph has no words to look for.")
-        best_score, best_index = -1, None
+        best_key, best_index = None, None
         for index in range(floor, len(spoken)):
-            window = spoken[index:index + MATCH_WINDOW]
-            score = sum(1 for t in countable if t in window)
-            # The word at the candidate start should itself be one of the opening words, so a start is never a few words early.
-            if score > best_score and spoken[index] in countable:
-                best_score, best_index = score, index
-        fraction = best_score / len(countable) if best_index is not None else 0.0
+            # Best score first; among equals, the one that begins on the paragraph's own first word; then the earliest.
+            key = (_match_score(spoken, index, opening), spoken[index] == opening[0])
+            if best_key is None or key > best_key:
+                best_key, best_index = key, index
+        fraction = (best_key[0] / len(opening)) if best_key else 0.0
         if best_index is None or fraction < MATCH_MIN_FRACTION:
             raise AlignmentError(f"Could not find the start of a paragraph in the audio (best match {fraction:.0%}).")
         start = words[best_index]["s"]

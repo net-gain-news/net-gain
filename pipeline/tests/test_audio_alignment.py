@@ -152,6 +152,28 @@ class ResponseTests(unittest.TestCase):
             aa.recognize("tok", b"x", post=lambda *a, **k: Resp())
 
 
+class PositionTests(unittest.TestCase):
+    """The 2026-12-02 bug: a paragraph start picked two seconds early because the previous paragraph ended on a word the new one also uses."""
+
+    def test_a_shared_word_at_the_end_of_the_previous_paragraph_does_not_pull_the_start_early(self):
+        previous = "Hundreds of parents rallied to demand public interest oversight of classroom technology"
+        following = "Shares of Boxlight Corporation the maker of Clever and other classroom tools fell sharply on the news today"
+        paras = [PARAS[0], previous, following, PARAS[2], PARAS[3]]
+        words, duration = transcript(paras + [RECAP], rate=1.5)
+        boxlight = next(w for w in words if w["w"] == "shares")
+        found = aa.locate(words, paras[:3], duration, sum(len(p.split()) for p in paras + [RECAP]))
+        self.assertAlmostEqual(found[2][0], boxlight["s"], places=2)
+
+    def test_a_repeated_first_word_does_not_pull_the_start_early(self):
+        previous = "The district confirmed it will close the building and move the students to the new site in the spring term"
+        following = "The New York State Assembly heard a full day of testimony in Albany today on artificial intelligence in classrooms"
+        paras = [PARAS[0], previous, following, PARAS[3], PARAS[4]]
+        words, duration = transcript(paras + [RECAP], rate=1.5)
+        opening_the = next(words[i] for i in range(len(words) - 1) if words[i]["w"] == "the" and words[i + 1]["w"] == "new" and words[i + 2]["w"] == "york")
+        found = aa.locate(words, paras[:3], duration, sum(len(p.split()) for p in paras + [RECAP]))
+        self.assertAlmostEqual(found[2][0], opening_the["s"], places=2)
+
+
 if __name__ == "__main__":
     unittest.main()
 
