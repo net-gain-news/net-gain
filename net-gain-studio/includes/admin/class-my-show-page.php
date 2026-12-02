@@ -68,6 +68,9 @@ class Net_Gain_My_Show_Page {
 					<a class="button button-primary" href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Script_Review_Page::SLUG, 'episode_id' => $episode->ID ), admin_url( 'admin.php' ) ) ); ?>">Review Script</a>
 				<?php elseif ( 'writing' === $script_phase ) : ?>
 					<p><strong>Today's script is being written.</strong> This usually takes a few minutes. The Review Script button appears here as soon as it is ready - this page checks for it on its own.</p>
+					<?php if ( Net_Gain_Step_Status::script_is_slow( $step_status, current_time( 'mysql' ) ) ) : ?>
+						<p><strong>This is taking longer than usual.</strong> If the button has not appeared in another few minutes, let your studio admin know.</p>
+					<?php endif; ?>
 					<?php self::render_script_refresh(); ?>
 				<?php elseif ( 'failed' === $script_phase ) : ?>
 					<p>Today's script could not be written. The studio team has been told. There is nothing to review yet.</p>

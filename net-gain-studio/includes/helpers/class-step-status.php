@@ -86,6 +86,25 @@ class Net_Gain_Step_Status {
 		return 'failed' === $status ? 'failed' : 'waiting';
 	}
 
+	/** Minutes a script may take before the host is told it is slow. A script normally takes a few; the pipeline gives up on one at 10. */
+	const SCRIPT_SLOW_MINUTES = 15;
+
+	/**
+	 * True when a script has been "being written" for SCRIPT_SLOW_MINUTES or more. $now is a site-local MySQL time (the
+	 * same zone the step's own 'at' is stamped in), so the two compare directly. Anything unreadable is not slow.
+	 */
+	public static function script_is_slow( $step_status, $now ) {
+		if ( 'writing' !== self::script_phase( $step_status ) ) {
+			return false;
+		}
+		$started = isset( $step_status['script_generated']['at'] ) ? strtotime( (string) $step_status['script_generated']['at'] ) : false;
+		$current = strtotime( (string) $now );
+		if ( false === $started || false === $current ) {
+			return false;
+		}
+		return ( $current - $started ) >= self::SCRIPT_SLOW_MINUTES * 60;
+	}
+
 	public static function default_status() {
 		$status = array();
 		foreach ( self::STEPS as $step ) {
