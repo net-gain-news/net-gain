@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from tick import (
     append_notes_footer,
@@ -290,7 +290,7 @@ class ComputeCaptivateDateFieldTests(unittest.TestCase):
     a live episode came back from Captivate as "scheduled" for the next day
     when it should have gone live immediately."""
 
-    def test_immediate_mode_produces_pacific_wall_clock_two_minutes_ahead(self):
+    def test_immediate_mode_produces_pacific_wall_clock_one_minute_ahead(self):
         show = {"publish_mode": "immediate"}
         finalization = {}
 
@@ -300,13 +300,13 @@ class ComputeCaptivateDateFieldTests(unittest.TestCase):
             tzinfo=CAPTIVATE_ACCOUNT_TIMEZONE
         )
         delta = parsed_as_pacific.astimezone(timezone.utc) - datetime.now(timezone.utc)
-        # Should read as ~2 minutes ahead (time to save the ad slot) when
+        # Should read as ~1 minute ahead (time to save the ad slot) when
         # interpreted as Pacific time - a wide but decisive tolerance window
         # that would fail hard if the field were mislabeled as UTC instead
         # (which would show as ~7 hours out).
         self.assertTrue(
-            timedelta(minutes=1) < delta < timedelta(minutes=3),
-            f"Expected ~2 minutes ahead when read as Pacific time, got a "
+            timedelta(seconds=30) < delta < timedelta(minutes=2),
+            f"Expected ~1 minute ahead when read as Pacific time, got a "
             f"delta of {delta} - the field is likely mislabeled as the wrong timezone.",
         )
 
@@ -805,6 +805,55 @@ class NormalizeWpTextTests(unittest.TestCase):
 
     def test_collapses_dashes_and_ellipsis(self):
         self.assertEqual(_normalize_wp_text("A – B — C…"), "A - B - C...")
+
+
+class GetTickContextOnceTests(unittest.TestCase):
+    """main() asks the site what is due from one pass at a time, and backs off for a minute after a failure."""
+
+    def _patched(self, remaining=0.0):
+        import tick
+        return patch.multiple(
+            tick,
+            fetch_backoff_remaining=Mock(return_value=remaining),
+            fetch_lock=MagicMock(),
+            note_fetch_failed=Mock(),
+            clear_fetch_failure=Mock(),
+        ), tick
+
+    def test_returns_the_shows_and_clears_any_earlier_failure(self):
+        patches, tick = self._patched()
+        with patches:
+            wp = Mock()
+            wp.get_tick_context.return_value = [{"id": 16}]
+            self.assertEqual(tick.get_tick_context_once(wp), [{"id": 16}])
+            tick.clear_fetch_failure.assert_called_once()
+            tick.note_fetch_failed.assert_not_called()
+
+    def test_steps_aside_without_asking_while_backing_off(self):
+        patches, tick = self._patched(remaining=30.0)
+        with patches:
+            wp = Mock()
+            self.assertIsNone(tick.get_tick_context_once(wp))
+            wp.get_tick_context.assert_not_called()
+
+    def test_steps_aside_when_another_pass_is_asking(self):
+        import tick
+        patches, tick = self._patched()
+        with patches:
+            tick.fetch_lock.side_effect = tick.FetchBusy(12.0)
+            wp = Mock()
+            self.assertIsNone(tick.get_tick_context_once(wp))
+            wp.get_tick_context.assert_not_called()
+
+    def test_a_failure_is_remembered_and_still_raised(self):
+        patches, tick = self._patched()
+        with patches:
+            wp = Mock()
+            wp.get_tick_context.side_effect = RuntimeError("no reply")
+            with self.assertRaises(RuntimeError):
+                tick.get_tick_context_once(wp)
+            tick.note_fetch_failed.assert_called_once()
+            tick.clear_fetch_failure.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -60,7 +60,8 @@ from image_generation import FALLBACK_META_KEYS, IMAGE_META_KEYS, build_vertex_c
 from entities import ensure_entities
 from metadata_generation import generate_metadata_for_episode
 from notify import notify_failure, send_notice
-from run_lock import ShowBusy, show_lock
+from run_lock import (FetchBusy, ShowBusy, clear_fetch_failure, fetch_backoff_remaining, fetch_lock, note_fetch_failed,
+                      show_lock)
 from script_generation import generate_script_for_show
 from signature_strip import refresh_signature_strip
 from video_composition import render_still_video
@@ -459,8 +460,8 @@ def append_notes_footer(notes, footer):
 
 
 # How far ahead of its creation an episode is dated, so its ad slot is saved before listeners can reach it. The slot
-# step normally takes seconds and gives up after about a minute (captivate_client.SLOT_ATTEMPT_WAITS).
-CAPTIVATE_LEAD_SECONDS = 120
+# step normally takes seconds and gives up after about 30 seconds of waiting (captivate_client.SLOT_ATTEMPT_WAITS).
+CAPTIVATE_LEAD_SECONDS = 60
 # How long past the publish time to keep waiting for Captivate to show the episode as Published.
 LIVE_WAIT_AFTER_RELEASE_SECONDS = 240
 LIVE_POLL_SECONDS = 10
@@ -2185,6 +2186,31 @@ def process_script_generation(wp, client, config, show):
         notify_failure(config, show["name"], "script_generated", str(exc))
 
 
+def get_tick_context_once(wp):
+    """
+    Asks the site what is due, from one pass at a time. Returns the shows, or None when this pass should step aside:
+    another pass is already asking, or the site failed to answer a moment ago. Cron starts a pass every minute and this
+    request can retry for minutes, so without this a slow site collects a pile of passes all repeating it. A failure is
+    still raised (after being remembered), exactly as before.
+    """
+    waiting = fetch_backoff_remaining()
+    if waiting > 0:
+        logger.info("The site did not answer the last time it was asked; waiting %.0f more seconds before asking again.", waiting)
+        return None
+    try:
+        with fetch_lock():
+            try:
+                shows = wp.get_tick_context()
+            except Exception:
+                note_fetch_failed()
+                raise
+            clear_fetch_failure()
+            return shows
+    except FetchBusy:
+        logger.info("An earlier pass is still asking the site what is due; skipping this one.")
+        return None
+
+
 def main():
     try:
         config = load_config()
@@ -2206,7 +2232,9 @@ def main():
     kit_client = KitClient(config["KIT_API_KEY"]) if config.get("KIT_API_KEY") else None
     linkedin_client = build_linkedin_client(config)
 
-    shows = wp.get_tick_context()
+    shows = get_tick_context_once(wp)
+    if shows is None:
+        return
     logger.info("Tick: %d active show(s).", len(shows))
 
     for show in shows:
