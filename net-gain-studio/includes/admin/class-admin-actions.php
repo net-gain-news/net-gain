@@ -154,6 +154,7 @@ class Net_Gain_Admin_Actions {
 			'ng_youtube_description_boilerplate',
 			sanitize_textarea_field( wp_unslash( $_POST['ng_youtube_description_boilerplate'] ?? '' ) )
 		);
+		update_post_meta( $show_id, 'ng_youtube_hashtags', implode( ' ', Net_Gain_LinkedIn_Settings::sanitize_hashtags( sanitize_text_field( wp_unslash( $_POST['ng_youtube_hashtags'] ?? '' ) ) ) ) );
 
 		update_post_meta(
 			$show_id,

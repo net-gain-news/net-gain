@@ -383,6 +383,14 @@ class Net_Gain_Edit_Show_Page {
 					</tr>
 
 					<tr>
+						<th><label for="ng_youtube_hashtags">YouTube hashtags</label></th>
+						<td>
+							<input type="text" id="ng_youtube_hashtags" name="ng_youtube_hashtags" class="regular-text" value="<?php echo esc_attr( implode( ' ', Net_Gain_LinkedIn_Settings::sanitize_hashtags( (string) $get( 'ng_youtube_hashtags', '' ) ) ) ); ?>" placeholder="EdTechNews K12 NetGainEdtech">
+							<p class="description">Placed at the very end of every YouTube description, in this order. YouTube shows only the first three above the video title, so put the ones you most want seen first. Letters and numbers only, separated by spaces, no # (it is added for you), and K12 not K-12. Topic hashtags for each episode are added after these, six in all at most. Leave blank for none.</p>
+						</td>
+					</tr>
+
+					<tr>
 						<th><label for="ng_captivate_notes_footer">Captivate show notes footer</label></th>
 						<td>
 							<textarea id="ng_captivate_notes_footer" name="ng_captivate_notes_footer" rows="3" class="large-text code"><?php echo esc_textarea( $get( 'ng_captivate_notes_footer' ) ); ?></textarea>

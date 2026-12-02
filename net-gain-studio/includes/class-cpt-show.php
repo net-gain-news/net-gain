@@ -175,6 +175,8 @@ class Net_Gain_CPT_Show {
 			// something the metadata-generation prompt is asked to write itself,
 			// so it stays exactly what was typed here across every episode.
 			'ng_youtube_description_boilerplate' => array( 'type' => 'string', 'default' => '' ),
+			// Hashtags always placed first at the end of every YouTube description (YouTube shows the first three above the title), space-separated, no #. Topic hashtags for the episode follow them.
+			'ng_youtube_hashtags' => array( 'type' => 'string', 'default' => '' ),
 			// Fixed HTML appended verbatim to the end of every Captivate episode's show notes when the episode is
 			// created (the sponsor line). The website's show notes come from the generated notes themselves, so this
 			// does not appear there. Edited by the show owner, never written by the AI.

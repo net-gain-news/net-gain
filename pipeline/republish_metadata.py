@@ -28,6 +28,7 @@ from tick import (
     anthropic_generate,
     append_notes_footer,
     build_final_youtube_description,
+    youtube_hashtags_for,
     evaluate_youtube_checklist,
     generate_metadata,
     recent_headlines,
@@ -100,7 +101,8 @@ def push_to_youtube(wp, show, episode_id, meta, sleep=time.sleep):
         return "skipped (no YouTube video yet)"
     title = meta["ng_meta_youtube_title"]
     description = build_final_youtube_description(
-        meta.get("ng_meta_youtube_description", ""), meta.get("ng_url_website", ""), show.get("youtube_description_boilerplate", "")
+        meta.get("ng_meta_youtube_description", ""), meta.get("ng_url_website", ""), show.get("youtube_description_boilerplate", ""),
+        youtube_hashtags_for(show, meta),
     )
     tags = meta.get("ng_meta_youtube_tags", []) or []
     thumbnail = wp.download_binary(wp.get_attachment_url(meta["ng_image_16x9_id"]))

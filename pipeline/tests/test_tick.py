@@ -589,19 +589,29 @@ class BuildYouTubeUploadStatusTests(unittest.TestCase):
 
 
 class BuildFinalYouTubeDescriptionTests(unittest.TestCase):
-    def test_assembles_all_three_parts_in_order(self):
+    def test_assembles_the_hook_link_footer_and_hashtags_in_order(self):
         result = build_final_youtube_description(
             "Today's real story.",
             "https://netgain.news/edtech/some-episode/",
             "Subscribe wherever you get your podcasts.",
+            ["EdTechNews", "K12"],
         )
         expected = (
             "Today's real story.\n\n"
-            "Full show notes, transcript, and the Net Gain Edtech Index:\n"
-            "https://netgain.news/edtech/some-episode/\n\n"
-            "Subscribe wherever you get your podcasts."
+            "Full show notes and transcript: https://netgain.news/edtech/some-episode/\n\n"
+            "Subscribe wherever you get your podcasts.\n\n"
+            "#EdTechNews #K12"
         )
         self.assertEqual(result, expected)
+
+    def test_the_also_today_list_comes_after_the_link(self):
+        result = build_final_youtube_description(
+            "Hook sentence.\n\nALSO TODAY\n\u2022 Google: a rally", "https://x.test/y", "Footer."
+        )
+        self.assertEqual(
+            result,
+            "Hook sentence.\n\nFull show notes and transcript: https://x.test/y\n\nALSO TODAY\n\u2022 Google: a rally\n\nFooter.",
+        )
 
     def test_omits_the_link_block_entirely_when_url_is_blank(self):
         result = build_final_youtube_description("Today's real story.", "", "Follow us.")
@@ -622,7 +632,36 @@ class BuildFinalYouTubeDescriptionTests(unittest.TestCase):
         # The URL must always be code-inserted on its own labeled line, never
         # concatenated so closely it could read as part of the AI's own text.
         result = build_final_youtube_description("Story.", "https://x.test/y", "")
-        self.assertIn("Net Gain Edtech Index:\nhttps://x.test/y", result)
+        self.assertIn("Full show notes and transcript: https://x.test/y", result)
+
+    def test_a_description_written_the_old_way_still_works(self):
+        old = "One long paragraph about the whole episode, with several stories in it."
+        self.assertEqual(
+            build_final_youtube_description(old, "https://x.test/y", ""),
+            old + "\n\nFull show notes and transcript: https://x.test/y",
+        )
+
+
+class YouTubeHashtagsForTests(unittest.TestCase):
+    def test_the_shows_own_hashtags_come_first_then_topic_ones(self):
+        from tick import youtube_hashtags_for
+        entities = [{"kind": "topic", "slug": "cyberattacks"}, {"kind": "company", "slug": "google"}]
+        got = youtube_hashtags_for({"youtube_hashtags": ["EdTechNews", "K12", "NetGainEdtech"]}, {"ng_entities": entities})
+        self.assertEqual(got, ["EdTechNews", "K12", "NetGainEdtech", "cybersecurity"])
+
+    def test_a_show_with_none_set_gets_only_topic_hashtags(self):
+        from tick import youtube_hashtags_for
+        self.assertEqual(youtube_hashtags_for({}, {"ng_entities": [{"kind": "topic", "slug": "k-12-ai-policy"}]}), ["AI"])
+
+    def test_nothing_at_all_gives_nothing(self):
+        from tick import youtube_hashtags_for
+        self.assertEqual(youtube_hashtags_for({}, {}), [])
+
+    def test_the_total_is_capped_at_six(self):
+        from tick import youtube_hashtags_for
+        show = {"youtube_hashtags": ["A", "B", "C", "D", "E"]}
+        entities = [{"kind": "topic", "slug": s} for s in ("k-12-ai-policy", "cyberattacks", "e-rate-program")]
+        self.assertEqual(len(youtube_hashtags_for(show, {"ng_entities": entities})), 6)
 
 
 class ResolveYouTubeProcessingTests(unittest.TestCase):

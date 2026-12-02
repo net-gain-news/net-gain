@@ -23,6 +23,7 @@ import re
 import logging
 
 from text_rules import K12_PROMPT_RULE, machine_safe
+from youtube_copy import youtube_copy_feedback, youtube_copy_problems
 from title_width import (
     DESC_CHARS_TARGET_MAX,
     DESC_CHARS_TARGET_MIN,
@@ -42,6 +43,11 @@ logger = logging.getLogger("net_gain.metadata_generation")
 # to the Captivate and website titles; the YouTube title keeps its own
 # separate rules (under 100, aim under 70) and is deliberately unchanged.
 TITLE_MAX_CHARS = 65
+# YouTube search rewards one named thing per title (operator plan, 2026-12-01): a single story, entity first, short enough
+# not to be cut off in search results and suggested-video rows.
+YOUTUBE_TITLE_MAX_CHARS = 70
+# All a viewer sees of a description before "Show more" is about this many characters.
+YOUTUBE_HOOK_MAX_CHARS = 120
 TITLE_FIELDS = ("captivate_title",)  # character-limited; aioseo_title is limited by rendered width (title_width.py)
 SEARCH_RESULT_FIELDS = ("aioseo_title", "aioseo_description")
 MAX_METADATA_ATTEMPTS = 4
@@ -177,25 +183,27 @@ def build_system_prompt(show_name):
         "convention, not guaranteed to be a single clean sentence) - written to make "
         "someone want to click through and listen, not a compressed table of contents "
         "of every story.\n"
-        "- youtube_title: under 100 characters (aim for under 70 so it isn't truncated "
-        "in search results and suggested-video rows). Lead with story 1 and what happened in it "
-        "(the story order is fixed - see the story-order rule; see HEADLINES REPORT THE NEWS), "
-        "front-loading its real names and the key fact, rather than a generic show-name-first "
-        "framing. Written "
-        "for genuine discovery, not clickbait.\n"
-        "- youtube_description: the first ~125 characters are what's visible before "
-        "truncation on YouTube, so lead with the most important, keyword-rich summary "
-        "sentence. Keep the rest dense with the real topics, names, and terms a viewer "
-        "or YouTube's own matching algorithm would search for - do not pad with "
-        "generic filler to reach a target length; a shorter, denser description beats "
-        "a longer, diluted one. Stay well under YouTube's 5000-character hard limit. "
-        "Same as captivate_notes above: never include the day's Net Gain Edtech "
-        "Index/market-data recap here.\n"
-        "- youtube_tags: 5-15 relevant single words or short phrases, no '#' symbols, "
-        "drawn from the episode's actual specific content (company, person, product, "
-        "and topic names) rather than generic show-level tags repeated every episode - "
-        "specific per-episode tags are what actually help one video surface in search "
-        "and suggested videos.\n"
+        f"- youtube_title: ONE story only - story 1 - and at most {YOUTUBE_TITLE_MAX_CHARS} characters (a hard limit, so count "
+        "them; aim for 55-65). This field is the exception to the two-story allowance above: YouTube search "
+        "rewards a title about one named thing. Open with the real name of the company, district, agency or "
+        "place in story 1, then what happened in it, in plain present tense (e.g. \"Waterbury Schools Confirm "
+        "Ransomware Attempt Hits 1,500 Accounts\"). See HEADLINES REPORT THE NEWS: it must state the new "
+        "development, not just the subject. Written for genuine discovery, never clickbait, and never the show "
+        "name first.\n"
+        "- youtube_description: plain text, in up to two parts separated by ONE blank line. PART 1 (the hook): one "
+        f"or two sentences about story 1 only. Its FIRST sentence is at most {YOUTUBE_HOOK_MAX_CHARS} characters, "
+        "because that is all a viewer sees before \"Show more\": open it with the real name (company, district, "
+        "agency or place) and the new development, dense with the names and terms a viewer would search for. "
+        "PART 2, only when the script has more than one news story: the single line ALSO TODAY, then one bullet "
+        "line per remaining news story, in script order, each written \"• Name: what happened\" - the "
+        "organization or place first, then one short line saying what happened (no more than about 150 "
+        "characters). Do NOT write links, hashtags, timestamps or chapter lines (the pipeline adds those "
+        "itself), and never include the day's Net Gain Edtech Index/market-data recap or the word Index. Do not "
+        "pad with filler; a shorter, denser description beats a longer, diluted one.\n"
+        "- youtube_tags: 6-12 tags, no '#' symbols, drawn from the episode's actual specific content: "
+        "organizations, companies, products, places and topics. NEVER a person's name (no officials, executives, "
+        "students or hosts), never a generic show-level tag repeated every episode, and no duplicates - "
+        "specific per-episode tags are what actually help one video surface in search and suggested videos.\n"
         "- Ticker symbols: whenever the episode discusses a publicly-traded company, "
         "include its stock ticker symbol (e.g. $AAPL) at least once in "
         "captivate_notes, youtube_description, and as its own "
@@ -249,6 +257,8 @@ AUDIT_FIELDS = (
 MUST_START_WITH_STORY_1 = ("captivate_title", "aioseo_title", "youtube_title")
 # Titles that may name at most two stories: story 1 plus, optionally, one later story.
 TWO_STORY_TITLES = ("captivate_title", "aioseo_title")
+# The YouTube title names story 1 and nothing else.
+ONE_STORY_TITLES = ("youtube_title",)
 
 # Titles that must state story 1's NEW development, not just name its subject (operator rule, 2026-10-19).
 DEVELOPMENT_FIELDS = ("captivate_title", "aioseo_title", "youtube_title")
@@ -388,6 +398,8 @@ def find_order_violations(audit):
             continue
         if field in TWO_STORY_TITLES and len(seq) > 2:
             problems.append(f"{field}: names more than two stories ({seq})")
+        if field in ONE_STORY_TITLES and len(seq) > 1:
+            problems.append(f"{field}: names more than one story ({seq}); it must be about story 1 only")
     return problems
 
 
@@ -608,14 +620,15 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
         style = find_style_problems(audit, metadata)
         over = overlong_titles(metadata)
         search_problems = search_field_problems(metadata)
-        if not over and not search_problems and not topic_only and not style:
+        yt_problems = youtube_copy_problems(metadata)
+        if not over and not search_problems and not topic_only and not style and not yt_problems:
             return _finalize(metadata)
         valid_attempts.append((metadata, topic_only, style))
         logger.warning(
             "Metadata not ready (attempt %d of %d): titles that only name the topic: %s (lead development: %r); "
-            "titles over %d characters: %s; AIOSEO fields: %s; headline style: %s",
+            "titles over %d characters: %s; AIOSEO fields: %s; headline style: %s; YouTube copy: %s",
             attempt, MAX_METADATA_ATTEMPTS, topic_only, audit.get("lead_development"), TITLE_MAX_CHARS, over, search_problems,
-            style,
+            style, yt_problems,
         )
         feedback = ""
         if topic_only:
@@ -624,6 +637,8 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
             feedback += _style_feedback(style)
         if over or search_problems:
             feedback += _length_feedback(over, search_problems)
+        if yt_problems:
+            feedback += youtube_copy_feedback(yt_problems)
 
     if not valid_attempts:
         raise StoryOrderError(
@@ -633,7 +648,10 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
 
     best = min((len(topic_only), len(style)) for _, topic_only, style in valid_attempts)
     candidates = [m for m, topic_only, style in valid_attempts if (len(topic_only), len(style)) == best]
-    result = dict(candidates[-1])
+    fewest_youtube = min(sum(len(v) for v in youtube_copy_problems(m).values()) for m in candidates)
+    result = dict([m for m in candidates if sum(len(v) for v in youtube_copy_problems(m).values()) == fewest_youtube][-1])
+    # The YouTube title takes the shortest value seen, like the Captivate title: a cut-off title is the worse failure.
+    result["youtube_title"] = min((a.get("youtube_title") or "" for a in candidates), key=len)
     for field in TITLE_FIELDS:
         result[field] = min((a.get(field) or "" for a in candidates), key=len)
     closest = min(candidates, key=search_field_distance)

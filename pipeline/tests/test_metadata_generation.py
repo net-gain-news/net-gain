@@ -47,7 +47,7 @@ class BuildSystemPromptTests(unittest.TestCase):
         prompt = build_system_prompt("Net Gain Edtech")
         self.assertIn("Net Gain Edtech", prompt)
         self.assertIn("youtube_tags", prompt)
-        self.assertIn("125 characters", prompt)
+        self.assertIn("120 characters", prompt)
 
     def test_caps_the_captivate_and_website_titles_at_two_stories_and_sixty_five_characters(self):
         """Operator decision 2026-10-02: three-story, 65-90 character titles were hard to read and got
@@ -62,8 +62,18 @@ class BuildSystemPromptTests(unittest.TestCase):
         prompt = build_system_prompt("Net Gain Edtech")
         self.assertIn("a comma, a semicolon, or \"as\"", prompt)
 
-    def test_youtube_title_rule_is_unchanged(self):
-        self.assertIn("youtube_title: under 100 characters", build_system_prompt("Net Gain Edtech"))
+    def test_youtube_title_is_one_story_and_at_most_seventy_characters(self):
+        prompt = build_system_prompt("Net Gain Edtech")
+        self.assertIn("youtube_title: ONE story only", prompt)
+        self.assertIn("at most 70 characters", prompt)
+
+    def test_youtube_description_asks_for_a_hook_and_an_also_today_list_and_no_links(self):
+        prompt = build_system_prompt("Net Gain Edtech")
+        self.assertIn("ALSO TODAY", prompt)
+        self.assertIn("Do NOT write links, hashtags, timestamps or chapter lines", prompt)
+
+    def test_youtube_tags_never_include_a_persons_name(self):
+        self.assertIn("NEVER a person's name", build_system_prompt("Net Gain Edtech"))
 
 
 class GenerateMetadataForEpisodeTests(unittest.TestCase):
@@ -108,10 +118,10 @@ GOOD_DESC = ("Frederick County schools ban student AI weeks after a Gemini pilot
 
 
 class TitleLimitGuardTests(unittest.TestCase):
-    def _meta(self, captivate="Short title", aioseo=GOOD_TITLE, description=GOOD_DESC):
+    def _meta(self, captivate="Short title", aioseo=GOOD_TITLE, description=GOOD_DESC, youtube_title="y" * 65):
         return {
             "captivate_title": captivate, "captivate_notes": "n", "aioseo_title": aioseo,
-            "aioseo_description": description, "website_excerpt": "e", "youtube_title": "y" * 95,
+            "aioseo_description": description, "website_excerpt": "e", "youtube_title": youtube_title,
             "youtube_description": "yd", "youtube_tags": ["t"],
         }
 
@@ -124,10 +134,20 @@ class TitleLimitGuardTests(unittest.TestCase):
         self.assertEqual(overlong_titles(self._meta(captivate="x" * 65, aioseo="y" * 65)), {})
         self.assertEqual(overlong_titles(self._meta(captivate="x" * 66)), {"captivate_title": 66})
 
-    def test_the_youtube_title_is_not_subject_to_the_title_limit(self):
-        calls, result = self._run([self._meta()])
+    def test_a_youtube_title_of_seventy_characters_is_allowed(self):
+        calls, result = self._run([self._meta(youtube_title="y" * 70)])
         self.assertEqual(len(calls), 1)
-        self.assertEqual(len(result["youtube_title"]), 95)
+        self.assertEqual(len(result["youtube_title"]), 70)
+
+    def test_a_youtube_title_over_seventy_is_regenerated(self):
+        calls, result = self._run([self._meta(youtube_title="y" * 95), self._meta(youtube_title="y" * 60)])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(result["youtube_title"]), 60)
+
+    def test_when_no_attempt_fits_the_youtube_title_takes_its_shortest(self):
+        calls, result = self._run([self._meta(youtube_title="y" * n) for n in (95, 82, 90, 88)])
+        self.assertEqual(len(calls), MAX_METADATA_ATTEMPTS)
+        self.assertEqual(len(result["youtube_title"]), 82)
 
     def test_an_over_limit_title_is_regenerated_and_the_compliant_attempt_returned(self):
         calls, result = self._run([self._meta(captivate="x" * 80), self._meta(captivate="Fits fine")])

@@ -64,6 +64,7 @@ class Net_Gain_REST_Tick_Context {
 				'index_sheet_url'     => get_post_meta( $show->ID, 'ng_index_sheet_url', true ),
 				'index_last_refresh_date' => get_post_meta( $show->ID, 'ng_index_last_refresh_date', true ),
 				'youtube_description_boilerplate' => get_post_meta( $show->ID, 'ng_youtube_description_boilerplate', true ),
+				'youtube_hashtags'    => Net_Gain_LinkedIn_Settings::sanitize_hashtags( (string) get_post_meta( $show->ID, 'ng_youtube_hashtags', true ) ),
 				'captivate_notes_footer' => get_post_meta( $show->ID, 'ng_captivate_notes_footer', true ),
 				'kit'                 => Net_Gain_Kit_Settings::for_show( $show->ID, $show->post_name ),
 				'linkedin'            => Net_Gain_LinkedIn_Settings::for_show( $show->ID ),
