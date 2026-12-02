@@ -174,6 +174,18 @@ class PositionTests(unittest.TestCase):
         self.assertAlmostEqual(found[2][0], opening_the["s"], places=2)
 
 
+    def test_a_word_the_speech_service_adds_does_not_move_the_start_to_the_second_word(self):
+        # "that is much as" - the service heard an extra word, so scoring from the SECOND word looks one hit better than from the first.
+        following = "England's Oak National Academy a curriculum body that as much as one third of teachers draw on for lesson planning"
+        paras = [PARAS[0], PARAS[1], PARAS[2], PARAS[3], following]
+        words, duration = transcript(paras + [RECAP], rate=1.5)
+        position = next(i for i, w in enumerate(words) if w["w"] == "that" and words[i + 1]["w"] == "as")
+        words.insert(position + 1, {"w": "is", "s": words[position]["e"], "e": words[position]["e"] + 0.2})
+        first = next(w for w in words if w["w"] == "england's")
+        found = aa.locate(words, paras, duration, sum(len(p.split()) for p in paras + [RECAP]))
+        self.assertAlmostEqual(found[4][0], first["s"], places=2)
+
+
 if __name__ == "__main__":
     unittest.main()
 

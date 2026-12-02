@@ -189,13 +189,16 @@ def locate(words, paragraphs, duration, spoken_word_count=None):
         opening = [t for t in _tokens(paragraph)[:MATCH_WORDS] if not t.isdigit()]
         if not opening:
             raise AlignmentError("A paragraph has no words to look for.")
-        best_key, best_index = None, None
-        for index in range(floor, len(spoken)):
-            # Best score first; among equals, the one that begins on the paragraph's own first word; then the earliest.
-            key = (_match_score(spoken, index, opening), spoken[index] == opening[0])
-            if best_key is None or key > best_key:
-                best_key, best_index = key, index
-        fraction = (best_key[0] / len(opening)) if best_key else 0.0
+        candidates = [(_match_score(spoken, index, opening), index) for index in range(floor, len(spoken))]
+        needed = MATCH_MIN_FRACTION * len(opening)
+        # A start that begins on the paragraph's own first word and matches well beats a slightly higher score from a later word
+        # (the speech service sometimes adds a word, which shifts everything after it by one and flatters the next word).
+        # Among equals, the earliest.
+        starts = [(score, index) for score, index in candidates if spoken[index] == opening[0] and score >= needed]
+        pool = starts or candidates
+        best_score = max((score for score, _ in pool), default=-1)
+        best_index = next((index for score, index in pool if score == best_score), None)
+        fraction = best_score / len(opening) if best_index is not None else 0.0
         if best_index is None or fraction < MATCH_MIN_FRACTION:
             raise AlignmentError(f"Could not find the start of a paragraph in the audio (best match {fraction:.0%}).")
         start = words[best_index]["s"]
