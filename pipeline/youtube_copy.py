@@ -13,7 +13,7 @@ import re
 
 # These mirror metadata_generation's constants; kept here so this module stands alone (metadata_generation imports it).
 TITLE_MAX_CHARS = 70
-HOOK_MAX_CHARS = 125
+HOOK_MAX_CHARS = 140   # the text folds at about 125 on most screens; a sentence a little over loses only its last words there
 TAG_MIN_COUNT = 6
 TAG_MAX_COUNT = 12
 ALSO_TODAY = "ALSO TODAY"
@@ -33,6 +33,29 @@ def split_description(text):
         return "", ""
     parts = re.split(r"\n\s*\n", text, maxsplit=1)
     return parts[0].strip(), (parts[1].strip() if len(parts) > 1 else "")
+
+
+_ALSO_TODAY_LINE = re.compile(r"^\s*also\s+today\s*:?\s*$", re.IGNORECASE)
+_BULLET_START = re.compile(r"^\s*[-*\u2022\u00b7]\s*")
+
+
+def tidy_description(text):
+    """
+    The model's description with the small formatting variations put right, so they are never a reason to throw good copy
+    away: the list header written as 'Also today:' or 'ALSO TODAY:' becomes ALSO TODAY, and a bullet written with - or *
+    becomes the bullet character. Only the part after the first blank line is touched.
+    """
+    hook, rest = split_description(text)
+    if not rest:
+        return hook
+    lines = []
+    for index, line in enumerate(rest.split("\n")):
+        if _ALSO_TODAY_LINE.match(line):
+            line = ALSO_TODAY
+        elif lines and _BULLET_START.match(line):
+            line = f"{BULLET} " + _BULLET_START.sub("", line, count=1).strip()
+        lines.append(line.rstrip())
+    return hook + "\n\n" + "\n".join(lines).strip()
 
 
 def first_sentence(hook):

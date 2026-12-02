@@ -5,7 +5,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from youtube_copy import (
-    assemble_description, first_sentence, hashtag_line, split_description, youtube_copy_problems,
+    assemble_description, first_sentence, hashtag_line, split_description, tidy_description, youtube_copy_problems,
 )
 
 HOOK = "Waterbury Public Schools confirms a ransomware attempt reached 1,500 of its 3,500 staff accounts."
@@ -69,6 +69,24 @@ class ProblemTests(unittest.TestCase):
         self.assertIn("youtube_tags", youtube_copy_problems(good(youtube_tags=[f"t{i}" for i in range(13)])))
         self.assertIn("youtube_tags", youtube_copy_problems(good(youtube_tags=["Google", "google", "a", "b", "c", "d"])))
         self.assertIn("youtube_tags", youtube_copy_problems(good(youtube_tags=["#Google", "a", "b", "c", "d", "e"])))
+
+
+class TidyTests(unittest.TestCase):
+    def test_a_header_with_a_colon_or_other_case_is_put_right(self):
+        for header in ("ALSO TODAY:", "Also today:", "also today", "  ALSO TODAY  "):
+            text = tidy_description(f"{HOOK}\n\n{header}\n\u2022 Google: a rally")
+            self.assertEqual(text, f"{HOOK}\n\nALSO TODAY\n\u2022 Google: a rally", header)
+
+    def test_dash_and_star_bullets_become_bullets(self):
+        text = tidy_description(f"{HOOK}\n\nALSO TODAY\n- Google: a rally\n* Oak: shelved\n\u2022 Kansas: a vote")
+        self.assertEqual(text.split("\n")[3:], ["\u2022 Google: a rally", "\u2022 Oak: shelved", "\u2022 Kansas: a vote"])
+
+    def test_a_description_with_only_a_hook_is_unchanged(self):
+        self.assertEqual(tidy_description(HOOK), HOOK)
+        self.assertEqual(tidy_description(""), "")
+
+    def test_tidied_text_passes_the_checks(self):
+        self.assertEqual(youtube_copy_problems(good(youtube_description=tidy_description(f"{HOOK}\n\nAlso today:\n- Google: a rally"))), {})
 
 
 class AssembleTests(unittest.TestCase):

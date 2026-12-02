@@ -154,6 +154,11 @@ class Net_Gain_CPT_Episode {
 			'ng_kit_broadcast_id'          => array( 'type' => 'string', 'default' => '' ),
 			// The LinkedIn post made for this episode (its urn), and - while a post is being made - the moment the attempt began. The
 			// attempt marker tells the pipeline an earlier try may have posted, so it checks the page before posting again.
+			// Where each story starts in the audio (a JSON list of [seconds, title], worked out once from the script and the audio) and, when it
+			// could not be worked out, why. The per-story YouTube clips made from the episode (a JSON list of {story, video_id}).
+			'ng_chapters'                  => array( 'type' => 'string', 'default' => '' ),
+			'ng_chapters_note'             => array( 'type' => 'string', 'default' => '' ),
+			'ng_youtube_clips'             => array( 'type' => 'string', 'default' => '' ),
 			'ng_linkedin_post_urn'         => array( 'type' => 'string', 'default' => '' ),
 			'ng_linkedin_attempt'          => array( 'type' => 'string', 'default' => '' ),
 			// UTC ISO8601, written by the pipeline itself before upload begins - not

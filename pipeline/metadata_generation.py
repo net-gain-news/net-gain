@@ -23,7 +23,7 @@ import re
 import logging
 
 from text_rules import K12_PROMPT_RULE, machine_safe
-from youtube_copy import youtube_copy_feedback, youtube_copy_problems
+from youtube_copy import tidy_description, youtube_copy_feedback, youtube_copy_problems
 from title_width import (
     DESC_CHARS_TARGET_MAX,
     DESC_CHARS_TARGET_MIN,
@@ -47,7 +47,7 @@ TITLE_MAX_CHARS = 65
 # not to be cut off in search results and suggested-video rows.
 YOUTUBE_TITLE_MAX_CHARS = 70
 # All a viewer sees of a description before "Show more" is about this many characters.
-YOUTUBE_HOOK_MAX_CHARS = 125
+YOUTUBE_HOOK_MAX_CHARS = 125   # what the prompt asks for; youtube_copy only rejects past 140
 TITLE_FIELDS = ("captivate_title",)  # character-limited; aioseo_title is limited by rendered width (title_width.py)
 SEARCH_RESULT_FIELDS = ("aioseo_title", "aioseo_description")
 MAX_METADATA_ATTEMPTS = 4
@@ -562,6 +562,8 @@ def _finalize(metadata):
         if isinstance(metadata.get(key), str):
             metadata[key] = machine_safe(metadata[key])
     metadata["youtube_tags"] = [machine_safe(tag) for tag in metadata.get("youtube_tags") or []]
+    if isinstance(metadata.get("youtube_description"), str):
+        metadata["youtube_description"] = tidy_description(metadata["youtube_description"])
     return metadata
 
 

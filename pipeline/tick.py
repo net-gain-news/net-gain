@@ -26,6 +26,7 @@ publish step spans two tick passes - see youtube_publish_due()'s "upload" vs
 """
 
 import html
+import json
 import logging
 import sys
 import tempfile
@@ -37,6 +38,8 @@ from zoneinfo import ZoneInfo
 import anthropic
 import requests
 
+import audio_alignment
+import youtube_clips
 import edtech_index
 import kit_email
 import linkedin_art
@@ -57,14 +60,14 @@ from config import ConfigError, load_config
 from kit_client import KitClient, KitError
 from linkedin_client import LinkedInClient, LinkedInError
 from image_generation import FALLBACK_META_KEYS, IMAGE_META_KEYS, build_vertex_client, render_images_for_episode
-from entities import ensure_entities
+from entities import ensure_entities, news_paragraphs as entities_news_paragraphs
 from metadata_generation import generate_metadata_for_episode
 from notify import notify_failure, send_notice
 from run_lock import (FetchBusy, ShowBusy, clear_fetch_failure, fetch_backoff_remaining, fetch_lock, note_fetch_failed,
                       show_lock)
 from script_generation import generate_script_for_show
 from signature_strip import refresh_signature_strip
-from video_composition import render_still_video
+from video_composition import ffmpeg_path, render_still_video
 from wp_client import WPClient
 from youtube_checklist import evaluate as evaluate_youtube_checklist
 from youtube_copy import MAX_HASHTAGS as YOUTUBE_MAX_HASHTAGS, assemble_description
@@ -1170,6 +1173,39 @@ def build_final_youtube_description(ai_description, website_url, boilerplate, ha
     return assemble_description(ai_description, website_url, boilerplate, hashtags, chapters_text)
 
 
+def youtube_chapters(wp, config, show, episode_id, meta):
+    """
+    [(start, title, end)] for the episode, or [] when it has none. Never raises and never holds an upload back: chapters
+    are an extra, and a wrong timestamp on a public video is worse than none, so any doubt (the speech service off, a
+    story that cannot be found, chapters too close together) simply means no chapters. Worked out once from the saved
+    script and audio and stored on the episode (ng_chapters), so the retry of a failed upload and the clips cut from it
+    all use the same times. Off unless YOUTUBE_CHAPTERS is set (config.py).
+    """
+    if not (config or {}).get("YOUTUBE_CHAPTERS"):
+        return []
+    try:
+        stored = meta.get("ng_chapters")
+        chapters = json.loads(stored) if isinstance(stored, str) and stored.strip() else None
+        if not chapters:
+            chapters = audio_alignment.chapters_for_episode(wp, config, show["name"], meta, ffmpeg_path())
+            wp.update_episode_meta(episode_id, {"ng_chapters": json.dumps([[c[0], c[1], c[2]] for c in chapters]), "ng_chapters_note": ""})
+            logger.info("Worked out %d chapters for episode %s.", len(chapters), episode_id)
+        return [(float(c[0]), str(c[1]), float(c[2])) for c in chapters]
+    except Exception as exc:
+        logger.warning("No chapters for episode %s: %s", episode_id, exc)
+        try:
+            wp.update_episode_meta(episode_id, {"ng_chapters_note": str(exc)[:300]})
+        except Exception:
+            pass
+        return []
+
+
+def youtube_chapters_block(wp, config, show, episode_id, meta):
+    """The CHAPTERS block for the YouTube description, or "" (see youtube_chapters)."""
+    chapters = youtube_chapters(wp, config, show, episode_id, meta)
+    return audio_alignment.chapters_text(chapters) if chapters else ""
+
+
 def youtube_hashtags_for(show, meta):
     """The show's own hashtags first (YouTube shows the first three above the title), then the episode's topic hashtags, six at most."""
     return linkedin_post.choose_hashtags(show.get("youtube_hashtags") or [], meta.get("ng_entities") or [], limit=YOUTUBE_MAX_HASHTAGS)
@@ -1214,11 +1250,13 @@ def upload_episode_to_youtube(wp, client, config, show, episode_id, meta):
         meta = wp.get_episode(episode_id).get("meta", {})
 
     title = meta.get("ng_meta_youtube_title", "")
+    chapters = youtube_chapters(wp, config, show, episode_id, meta)
     description = build_final_youtube_description(
         meta.get("ng_meta_youtube_description", ""),
         meta.get("ng_url_website", ""),
         show.get("youtube_description_boilerplate", ""),
         youtube_hashtags_for(show, meta),
+        audio_alignment.chapters_text(chapters) if chapters else "",
     )
     tags = meta.get("ng_meta_youtube_tags", []) or []
 
@@ -1290,6 +1328,10 @@ def upload_episode_to_youtube(wp, client, config, show, episode_id, meta):
         # right after the upload succeeds.
         wp.update_episode_meta(episode_id, {"ng_youtube_video_id": video_id})
         logger.info("Uploaded episode %s to YouTube as video %s for %s.", episode_id, video_id, show["name"])
+        if chapters and show["id"] in (config.get("YOUTUBE_CLIPS_SHOWS") or ()):
+            # Only a note: the clips themselves are made by a later phase, after the email and LinkedIn post, one per pass,
+            # so nothing about them can hold up or fail this episode.
+            youtube_clips.queue_episode(show["id"], episode_id, video_id)
 
         thumbnail_path = Path(workdir) / "thumbnail.jpg"
         thumbnail_path.write_bytes(thumbnail_bytes)
@@ -2086,11 +2128,85 @@ def process_show(wp, client, captivate, vertex_client, config, show, kit_client=
     run_phase(wp, show, "Kit weekly roundup", process_kit_weekly, wp, kit_client, config, show)
     run_phase(wp, show, "LinkedIn posts", process_linkedin_posts, wp, linkedin_client, config, show,
               lambda **kwargs: anthropic_generate(client, **kwargs))
+    run_phase(wp, show, "YouTube clips", process_story_clips, wp, client, config, show)
     run_phase(wp, show, "index refresh", process_index_refresh, wp, config, show)
     run_phase(wp, show, "script generation", process_script_generation, wp, client, config, show)
     if housekeeping_due():
         run_phase(wp, show, "photo tagging", process_photo_tagging, wp, client, config, show)
         run_phase(wp, show, "photo digest", process_photo_digest, wp, config, show)
+
+
+def process_story_clips(wp, client, config, show):
+    """
+    One per-story YouTube clip per pass (youtube_clips.py), for the episode the upload left a note about. Waits until the
+    daily email and the LinkedIn post have been settled (they depend on nothing here and must never wait on it), makes one
+    clip, and stops. A failed pass is counted; the third drops the note and tells the operator once. Does nothing, and asks
+    the site for nothing, unless the show is switched on and an episode is waiting.
+    """
+    if show["id"] not in (config.get("YOUTUBE_CLIPS_SHOWS") or ()):
+        return
+    entry = youtube_clips.queued_for(show["id"])
+    if not entry:
+        return
+    episode_id = entry["episode_id"]
+    meta = wp.get_episode(episode_id).get("meta", {})
+    steps = meta.get("ng_step_status") or {}
+    for step, setting in (("kit_emailed", "kit"), ("linkedin_posted", "linkedin")):
+        if (show.get(setting) or {}).get("enabled") and (steps.get(step) or {}).get("status", "pending") in ("pending", "in_progress", "queued"):
+            return
+    try:
+        chapters = json.loads(meta.get("ng_chapters") or "[]")
+    except ValueError:
+        chapters = []
+    paragraphs = entities_news_paragraphs(meta.get("ng_script_final", ""), show["name"])
+    made = youtube_clips.stored_clips(meta)
+    done = {c["story"] for c in made}
+    pending = [p for p in youtube_clips.plan_clips(chapters, paragraphs) if p["story"] not in done] if chapters else []
+    audio_file = youtube_clips.AUDIO_DIR / f"episode-{episode_id}.audio"
+    if not pending:
+        youtube_clips.drop(show["id"])
+        audio_file.unlink(missing_ok=True)
+        return
+    item = pending[0]
+    try:
+        if not audio_file.exists():
+            audio_file.parent.mkdir(parents=True, exist_ok=True)
+            audio_file.write_bytes(wp.download_binary(wp.get_attachment_url(meta["ng_audio_attachment_id"])))
+        copy = youtube_clips.generate_clip_copy(
+            lambda **kwargs: anthropic_generate(client, **kwargs), show["name"], item["name"], item["text"]
+        )
+        clip_audio = youtube_clips.cut_audio(str(audio_file), item["start"], item["end"], ffmpeg_path())
+        thumbnail_bytes = wp.download_binary(wp.get_attachment_url(meta["ng_image_16x9_id"]))
+        service = yt.build_service(wp.get_youtube_access_token(show["id"])["access_token"])
+        if yt.get_own_channel_id(service) != show.get("youtube_channel_id"):
+            raise RuntimeError("The YouTube connection's channel does not match this show's stored channel; refusing to upload.")
+        description = youtube_clips.clip_description(
+            copy["hook"], yt.watch_url(entry["video_id"]), meta.get("ng_url_website", ""),
+            show.get("youtube_description_boilerplate", ""), show.get("youtube_hashtags") or [],
+        )
+        snippet = {
+            "title": copy["title"], "description": description, "tags": copy["tags"], "categoryId": "25",
+            "defaultLanguage": "en", "defaultAudioLanguage": "en",
+        }
+        with tempfile.TemporaryDirectory() as workdir:
+            video_path, _duration = render_still_video(thumbnail_bytes, clip_audio, workdir, audio_extension="mp3")
+            video_id = yt.upload_video(service, video_path, snippet, build_youtube_upload_status(show))
+            # Saved at once: it is what stops a retry from making the same clip twice.
+            made.append({"story": item["story"], "video_id": video_id})
+            wp.update_episode_meta(episode_id, {"ng_youtube_clips": json.dumps(made)})
+            thumbnail_path = Path(workdir) / "thumbnail.jpg"
+            thumbnail_path.write_bytes(thumbnail_bytes)
+            try:
+                yt.set_thumbnail(service, video_id, str(thumbnail_path))
+            except Exception as exc:
+                logger.warning("Could not set the thumbnail on clip %s: %s", video_id, exc)
+        youtube_clips.clear_failures(show["id"])
+        logger.info("Made YouTube clip %s for story %d of episode %s (%s).", video_id, item["story"], episode_id, show["name"])
+    except Exception as exc:
+        failures = youtube_clips.note_failure(show["id"])
+        logger.warning("YouTube clip for story %d of episode %s failed (%d of %d): %s", item["story"], episode_id, failures, youtube_clips.MAX_FAILURES, exc)
+        if failures >= youtube_clips.MAX_FAILURES:
+            notify_failure(config, show["name"], "youtube_clips", f"Giving up on the YouTube clips for episode {episode_id} after {failures} failed passes: {exc}")
 
 
 # Cron starts a pass every minute so a finished recording is picked up quickly, but nothing about tagging uploaded photos

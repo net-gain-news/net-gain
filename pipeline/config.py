@@ -50,6 +50,11 @@ def load_config():
         "GOOGLE_CLOUD_PROJECT": os.environ["GOOGLE_CLOUD_PROJECT"],
         "GOOGLE_CLOUD_LOCATION": os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1"),
         "KIT_API_KEY": os.environ.get("KIT_API_KEY", ""),
+        # YouTube chapters (audio_alignment.py): off until Cloud Speech-to-Text is switched on for the Google project and one
+        # real episode's chapters have been checked by a person. "1" turns them on.
+        # Per-story YouTube clips (youtube_clips.py): a comma-separated list of show ids that make them, empty for none. Needs chapters.
+        "YOUTUBE_CLIPS_SHOWS": {int(x) for x in os.environ.get("YOUTUBE_CLIPS_SHOWS", "").replace(" ", "").split(",") if x.isdigit()},
+        "YOUTUBE_CHAPTERS": os.environ.get("YOUTUBE_CHAPTERS", "").strip().lower() in ("1", "true", "yes", "on"),
         # LinkedIn: the app's id and secret are used only by linkedin_tools.py when someone signs in; the daily posting uses the
         # saved token (linkedin_token.py), never these.
         "LINKEDIN_CLIENT_ID": os.environ.get("LINKEDIN_CLIENT_ID", ""),

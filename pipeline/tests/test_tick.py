@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import unittest
@@ -893,6 +894,41 @@ class GetTickContextOnceTests(unittest.TestCase):
                 tick.get_tick_context_once(wp)
             tick.note_fetch_failed.assert_called_once()
             tick.clear_fetch_failure.assert_not_called()
+
+
+class YouTubeChaptersBlockTests(unittest.TestCase):
+    CHAPTERS = [(0.0, "Today's headlines", 29.5), (30.0, "Story one", 75.0), (75.5, "Story two", 120.0)]
+
+    def _call(self, config, meta, chapters=None, error=None):
+        import tick
+        wp = Mock()
+        with patch.object(tick.audio_alignment, "chapters_for_episode", side_effect=error, return_value=chapters), \
+                patch.object(tick, "ffmpeg_path", return_value="ffmpeg"):
+            return wp, tick.youtube_chapters_block(wp, config, {"name": "Net Gain Edtech"}, 7, meta)
+
+    def test_it_is_off_unless_switched_on(self):
+        wp, text = self._call({}, {}, self.CHAPTERS)
+        self.assertEqual(text, "")
+        wp.update_episode_meta.assert_not_called()
+
+    def test_chapters_are_worked_out_once_stored_and_formatted(self):
+        wp, text = self._call({"YOUTUBE_CHAPTERS": True}, {}, self.CHAPTERS)
+        self.assertEqual(text, "CHAPTERS\n0:00 Today's headlines\n0:30 Story one\n1:15 Story two")
+        stored = wp.update_episode_meta.call_args[0][1]
+        self.assertEqual(json.loads(stored["ng_chapters"])[1], [30.0, "Story one", 75.0])
+
+    def test_stored_chapters_are_reused_without_working_them_out_again(self):
+        import tick
+        meta = {"ng_chapters": json.dumps([[0.0, "A", 19.0], [20.0, "B", 44.0], [45.0, "C", 90.0]])}
+        with patch.object(tick.audio_alignment, "chapters_for_episode") as work:
+            text = tick.youtube_chapters_block(Mock(), {"YOUTUBE_CHAPTERS": True}, {"name": "x"}, 7, meta)
+        work.assert_not_called()
+        self.assertTrue(text.startswith("CHAPTERS\n0:00 A"))
+
+    def test_any_failure_means_no_chapters_and_a_note_never_an_error(self):
+        wp, text = self._call({"YOUTUBE_CHAPTERS": True}, {}, error=RuntimeError("Speech-to-Text is not switched on"))
+        self.assertEqual(text, "")
+        self.assertIn("Speech-to-Text", wp.update_episode_meta.call_args[0][1]["ng_chapters_note"])
 
 
 if __name__ == "__main__":
