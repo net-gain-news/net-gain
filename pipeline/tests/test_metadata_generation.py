@@ -47,7 +47,7 @@ class BuildSystemPromptTests(unittest.TestCase):
         prompt = build_system_prompt("Net Gain Edtech")
         self.assertIn("Net Gain Edtech", prompt)
         self.assertIn("youtube_tags", prompt)
-        self.assertIn("120 characters", prompt)
+        self.assertIn("never more than 125", prompt)
 
     def test_caps_the_captivate_and_website_titles_at_two_stories_and_sixty_five_characters(self):
         """Operator decision 2026-10-02: three-story, 65-90 character titles were hard to read and got

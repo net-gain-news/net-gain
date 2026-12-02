@@ -13,7 +13,7 @@ import re
 
 # These mirror metadata_generation's constants; kept here so this module stands alone (metadata_generation imports it).
 TITLE_MAX_CHARS = 70
-HOOK_MAX_CHARS = 120
+HOOK_MAX_CHARS = 125
 TAG_MIN_COUNT = 6
 TAG_MAX_COUNT = 12
 ALSO_TODAY = "ALSO TODAY"
@@ -23,6 +23,7 @@ MAX_HASHTAGS = 6
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _TIMESTAMP_LINE = re.compile(r"^\s*(?:\d{1,2}:)?\d{1,2}:\d{2}\b", re.MULTILINE)
 _INDEX_WORD = re.compile(r"\bIndex\b")
+_STRAY_TICKER = re.compile(r"[.!?]\s*\(\$[A-Z][A-Z.]{0,6}\)")
 
 
 def split_description(text):
@@ -65,6 +66,8 @@ def youtube_copy_problems(metadata):
             add("youtube_description", f"has a line under {ALSO_TODAY} that is not a bullet written \"{BULLET} Name: what happened\"")
         elif len(lines) < 2:
             add("youtube_description", f"has {ALSO_TODAY} with no stories under it")
+    if _STRAY_TICKER.search(description):
+        add("youtube_description", "has a ticker symbol after a full stop instead of right after the company's name")
     if _INDEX_WORD.search(description):
         add("youtube_description", "mentions the Index; the market recap never belongs in a description")
     if re.search(r"https?://|www\.", description, re.IGNORECASE):

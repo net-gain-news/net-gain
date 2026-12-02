@@ -47,7 +47,7 @@ TITLE_MAX_CHARS = 65
 # not to be cut off in search results and suggested-video rows.
 YOUTUBE_TITLE_MAX_CHARS = 70
 # All a viewer sees of a description before "Show more" is about this many characters.
-YOUTUBE_HOOK_MAX_CHARS = 120
+YOUTUBE_HOOK_MAX_CHARS = 125
 TITLE_FIELDS = ("captivate_title",)  # character-limited; aioseo_title is limited by rendered width (title_width.py)
 SEARCH_RESULT_FIELDS = ("aioseo_title", "aioseo_description")
 MAX_METADATA_ATTEMPTS = 4
@@ -191,7 +191,7 @@ def build_system_prompt(show_name):
         "development, not just the subject. Written for genuine discovery, never clickbait, and never the show "
         "name first.\n"
         "- youtube_description: plain text, in up to two parts separated by ONE blank line. PART 1 (the hook): one "
-        f"or two sentences about story 1 only. Its FIRST sentence is at most {YOUTUBE_HOOK_MAX_CHARS} characters, "
+        f"or two sentences about story 1 only. Its FIRST sentence is short - aim for about 100 characters and never more than {YOUTUBE_HOOK_MAX_CHARS} (count them) - "
         "because that is all a viewer sees before \"Show more\": open it with the real name (company, district, "
         "agency or place) and the new development, dense with the names and terms a viewer would search for. "
         "PART 2, only when the script has more than one news story: the single line ALSO TODAY, then one bullet "
@@ -209,7 +209,9 @@ def build_system_prompt(show_name):
         "captivate_notes, youtube_description, and as its own "
         "entry in youtube_tags - investors commonly search by ticker in a way plain "
         "company names don't capture. Omit this entirely when no public company is "
-        "genuinely discussed; never invent or guess a ticker. A ticker symbol or "
+        "genuinely discussed; never invent or guess a ticker. Write a ticker directly after the company's own name, "
+        "where that company is named (\"Coursera ($COUR)\") - never alone at the end of a sentence or bullet about "
+        "something else. A ticker symbol or "
         "company never changes the story order. In aioseo_title never use a ticker, and in "
         "aioseo_description use at most ONE, and only when a public company's stock or deal is "
         "itself one of the lead stories - never a list of tickers, never a ticker tacked on as an aside "

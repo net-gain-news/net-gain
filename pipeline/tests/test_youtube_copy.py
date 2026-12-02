@@ -52,6 +52,12 @@ class ProblemTests(unittest.TestCase):
     def test_also_today_with_nothing_under_it(self):
         self.assertIn("youtube_description", youtube_copy_problems(good(youtube_description=HOOK + "\n\nALSO TODAY")))
 
+    def test_a_ticker_must_follow_the_company_name_not_a_full_stop(self):
+        good_ticker = "Coursera ($COUR) stock craters 25% today after a guidance cut."
+        stray = good_ticker.replace("Coursera ($COUR)", "Coursera") + "\n\nALSO TODAY\n\u2022 Oxford: a study begins on data in AI research. ($COUR)"
+        self.assertEqual(youtube_copy_problems(good(youtube_description=good_ticker)), {})
+        self.assertIn("youtube_description", youtube_copy_problems(good(youtube_description=stray)))
+
     def test_the_index_recap_is_refused(self):
         self.assertIn("youtube_description", youtube_copy_problems(good(youtube_description=HOOK + " The Net Gain Edtech Index fell 2%.")))
 
