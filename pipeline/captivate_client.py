@@ -389,9 +389,10 @@ def slot_problems(slots, expected_count):
     return problems
 
 
-# Seconds waited before each try. The whole run (about a minute) fits inside the gap between creating an episode and its
-# publish time (tick.CAPTIVATE_LEAD_SECONDS).
-SLOT_ATTEMPT_WAITS = (0, 10, 20, 30)
+# Seconds waited before each try. The waits total 30 seconds, and the calls themselves take a few more, so the whole run
+# fits inside the 60-second gap between creating an episode and its publish time (tick.CAPTIVATE_LEAD_SECONDS). In every
+# live run so far the first try has been enough.
+SLOT_ATTEMPT_WAITS = (0, 5, 10, 15)
 
 
 def ensure_ad_slots(captivate, captivate_show_id, episode_id, expected, waits=SLOT_ATTEMPT_WAITS, sleep=None):

@@ -223,7 +223,7 @@ class PublishTests(unittest.TestCase):
         self.assertNotIn("dashboard", payload)
         self.assertEqual(payload["status"], "Published")
         dated = datetime.strptime(payload["date"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=cc.CAPTIVATE_ACCOUNT_TIMEZONE)
-        self.assertTrue(timedelta(seconds=110) <= dated - before <= timedelta(seconds=130), dated - before)
+        self.assertTrue(timedelta(seconds=50) <= dated - before <= timedelta(seconds=70), dated - before)
         self.assertEqual([c for c in captivate.log if c != "read-slots"], ["upload", "create", "bulk-call"])
         self.assertEqual(captivate.episodes[EPISODE]["status"], "Published")
         self.assertEqual(wp.meta["ng_url_captivate"], f"https://player.captivate.fm/episode/{EPISODE}")
