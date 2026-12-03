@@ -61,7 +61,7 @@ class CopyTests(unittest.TestCase):
 class DescriptionTests(unittest.TestCase):
     def test_hook_then_full_episode_link_then_website_footer_hashtags(self):
         text = yc.clip_description("A hook.", "https://youtu.be/abc", "https://netgain.news/x/", "FOOTER", ["EdTechNews", "K12", "NetGainEdtech", "K12Education", "Extra"])
-        self.assertTrue(text.startswith("A hook.\n\nThis is one story from today's episode. Watch the full episode: https://youtu.be/abc"))
+        self.assertTrue(text.startswith("A hook.\n\nThis is one story from today's edtech newscast. Watch the full newscast: https://youtu.be/abc"))
         self.assertIn("Full show notes and transcript: https://netgain.news/x/", text)
         self.assertTrue(text.endswith("FOOTER\n\n#EdTechNews #K12 #NetGainEdtech #K12Education"))
 

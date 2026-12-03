@@ -130,7 +130,7 @@ def clip_description(hook, full_episode_url, website_url, boilerplate, hashtags)
     """The hook, the link to the full episode (the point of a clip), the website page, the show's footer, then hashtags last."""
     parts = [hook.strip()]
     if full_episode_url:
-        parts.append(f"This is one story from today's episode. Watch the full episode: {full_episode_url}")
+        parts.append(f"This is one story from today's edtech newscast. Watch the full newscast: {full_episode_url}")
     if (website_url or "").strip():
         parts.append(f"Full show notes and transcript: {website_url.strip()}")
     if (boilerplate or "").strip():
