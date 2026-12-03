@@ -211,6 +211,28 @@ def locate(words, paragraphs, duration, spoken_word_count=None):
     return found
 
 
+_SMALL_WORDS = frozenset(
+    "a an and as at but by for in of on or per the to up via vs".split()
+)
+
+
+def chapter_title(name):
+    """
+    A story's chapter title in one style, whatever case its caption was written in: each word capitalised except the small
+    joining words (never the first), and any word that already has a capital after its first letter (AI, ISD, iPad), a
+    digit or a symbol is left alone.
+    """
+    def fix(word, first):
+        if not word or any(c.isupper() for c in word[1:]) or not word[0].isalpha():
+            return word
+        if not first and word.lower() in _SMALL_WORDS:
+            return word.lower()
+        return word[0].upper() + word[1:]
+
+    words = re.sub(r"\s+", " ", str(name or "")).strip().split(" ")
+    return " ".join("-".join(fix(part, i == 0 and j == 0) for j, part in enumerate(word.split("-"))) for i, word in enumerate(words)).strip()
+
+
 def build_chapters(paragraphs, names, words, duration, spoken_word_count=None, tail=None, intro_title="Today's headlines"):
     """
     [(start, title, end)] in seconds for YouTube and the clips: the opening at 0:00, then each news story where it starts
@@ -224,7 +246,7 @@ def build_chapters(paragraphs, names, words, duration, spoken_word_count=None, t
         raise AlignmentError(f"The script has {len(paragraphs) - 1} news stories but {len(names)} story names.")
     found = locate(words, list(paragraphs) + ([tail] if tail else []), duration, spoken_word_count)
     word_starts = [t for t, _ in found]
-    titles = [intro_title] + [str(n).strip() for n in names]
+    titles = [intro_title] + [chapter_title(n) for n in names]
     chapters = []
     for i in range(len(paragraphs)):
         start = 0.0 if i == 0 else max(0.0, word_starts[i] - LEAD_IN_SECONDS)

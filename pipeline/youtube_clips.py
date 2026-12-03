@@ -10,6 +10,7 @@ Dark by default (config YOUTUBE_CLIPS_SHOWS), and never allowed to hold up or fa
 """
 import json
 import logging
+import re
 import subprocess
 
 from text_rules import K12_PROMPT_RULE
@@ -37,6 +38,24 @@ COPY_SCHEMA = {
 }
 
 
+_STOP = frozenset("a an and as at by for from in into is of on or over the to up with after amid".split())
+SAME_TITLE_OVERLAP = 0.6   # at or above this share of the shorter title's words in common, two titles compete with each other
+
+
+def _title_words(title):
+    return {w for w in re.findall(r"[a-z0-9]+", str(title or "").lower().replace("\u2011", "")) if w not in _STOP}
+
+
+def too_like(title, others):
+    """The first of `others` that `title` repeats or nearly repeats (most of the shorter one's words in common), else None."""
+    mine = _title_words(title)
+    for other in others or ():
+        theirs = _title_words(other)
+        if mine and theirs and len(mine & theirs) / min(len(mine), len(theirs)) >= SAME_TITLE_OVERLAP:
+            return other
+    return None
+
+
 def build_copy_prompt(show_name):
     return (
         f'You write the YouTube title, description and tags for one short video from "{show_name}", a daily audio newscast. '
@@ -46,6 +65,9 @@ def build_copy_prompt(show_name):
         "district, agency or place, then what happened, in plain present tense (e.g. \"Waterbury Schools Confirm Ransomware "
         "Attempt Hits 1,500 Accounts\"). It must state the new development, not just name the subject. No acronym a general "
         "reader would not recognise, never clickbait, never the show name first.\n"
+        "- If you are given titles to stay clear of, yours must not repeat or paraphrase any of them: lead with a different "
+        "word and bring out a different angle of the same story (who is asking for what, a number, a place, a consequence), "
+        "so the two never compete for the same search.\n"
         "- hook: one or two plain sentences. The FIRST is short - aim for about 100 characters, never more than 125 - and opens "
         "with the real name and the new development, dense with the names a viewer would search for. No links, hashtags or "
         "timestamps.\n"
@@ -55,13 +77,18 @@ def build_copy_prompt(show_name):
     )
 
 
-def clip_copy_problems(copy):
+def clip_copy_problems(copy, avoid_titles=()):
     """{field: [sentence, ...]} for a clip's copy that breaks a rule ({} when it is fine): the full-episode rules for the title
     and first sentence (youtube_copy), plus 5-10 distinct tags that are not hashtags."""
     tags = [str(t).strip() for t in copy.get("tags") or [] if str(t).strip()]
     problems = youtube_copy_problems(
         {"youtube_title": copy.get("title", ""), "youtube_description": copy.get("hook", ""), "youtube_tags": []}
     )
+    rival = too_like(copy.get("title", ""), avoid_titles)
+    if rival:
+        problems.setdefault("youtube_title", []).append(
+            f"is too close to the existing title \"{rival}\"; use a different lead word and a different angle on the story"
+        )
     if not 5 <= len(tags) <= 10:
         problems.setdefault("tags", []).append(f"has {len(tags)} tags; it must have 5 to 10")
     if len({t.lower() for t in tags}) != len(tags):
@@ -71,20 +98,25 @@ def clip_copy_problems(copy):
     return problems
 
 
-def generate_clip_copy(anthropic_generate, show_name, story_name, story_text):
+def generate_clip_copy(anthropic_generate, show_name, story_name, story_text, avoid_titles=()):
     """{title, hook, tags} for one story. Raises RuntimeError if no attempt keeps to the rules."""
     system = build_copy_prompt(show_name)
+    avoid_titles = [t for t in avoid_titles or () if t]
     feedback = ""
     last = {}
     for _ in range(COPY_ATTEMPTS):
         text = anthropic_generate(
             system=system,
-            user_content=f"Story name: {story_name}\n\nSpoken text of the story:\n\n{story_text}{feedback}",
+            user_content=(
+                f"Story name: {story_name}\n\nSpoken text of the story:\n\n{story_text}"
+                + ("\n\nTitles to stay clear of:\n" + "\n".join(f"- {t}" for t in avoid_titles) if avoid_titles else "")
+                + feedback
+            ),
             tools=[],
             response_schema=COPY_SCHEMA,
         )
         copy = json.loads(text)
-        problems = clip_copy_problems(copy)
+        problems = clip_copy_problems(copy, avoid_titles)
         if not problems:
             return copy
         last = copy

@@ -256,3 +256,29 @@ class ProcessStoryClipsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DistinctFromEpisodeTitleTests(unittest.TestCase):
+    EPISODE = "Parents in 8 States Sue Google Over Gemini AI in Schools"
+
+    def test_a_near_repeat_of_the_episode_title_is_a_problem(self):
+        copy = dict(GOOD, title="Parents Sue Google Over Gemini AI in K‑12 Classrooms")
+        self.assertIn("youtube_title", yc.clip_copy_problems(copy, [self.EPISODE]))
+        self.assertEqual(yc.clip_copy_problems(copy), {})
+
+    def test_a_different_angle_passes(self):
+        copy = dict(GOOD, title="Gemini in School Accounts: Parents Demand Opt-Out From Google")
+        self.assertNotIn("youtube_title", yc.clip_copy_problems(copy, [self.EPISODE]))
+
+    def test_the_retry_is_told_which_title_to_avoid_and_gets_the_rival_fed_back(self):
+        replies = [json.dumps(dict(GOOD, title="Parents Sue Google Over Gemini AI in K‑12 Classrooms")), json.dumps(GOOD)]
+        calls = []
+
+        def fake(**kwargs):
+            calls.append(kwargs["user_content"])
+            return replies.pop(0)
+
+        copy = yc.generate_clip_copy(fake, "Net Gain Edtech", "n", "t", avoid_titles=[self.EPISODE])
+        self.assertEqual(copy["title"], GOOD["title"])
+        self.assertIn(f"- {self.EPISODE}", calls[0])
+        self.assertIn("too close to the existing title", calls[1])

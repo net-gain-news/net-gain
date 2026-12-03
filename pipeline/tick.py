@@ -2173,7 +2173,8 @@ def process_story_clips(wp, client, config, show):
             audio_file.parent.mkdir(parents=True, exist_ok=True)
             audio_file.write_bytes(wp.download_binary(wp.get_attachment_url(meta["ng_audio_attachment_id"])))
         copy = youtube_clips.generate_clip_copy(
-            lambda **kwargs: anthropic_generate(client, **kwargs), show["name"], item["name"], item["text"]
+            lambda **kwargs: anthropic_generate(client, **kwargs), show["name"], item["name"], item["text"],
+            avoid_titles=[meta.get("ng_meta_youtube_title", "")],
         )
         clip_audio = youtube_clips.cut_audio(str(audio_file), item["start"], item["end"], ffmpeg_path())
         thumbnail_bytes = wp.download_binary(wp.get_attachment_url(meta["ng_image_16x9_id"]))

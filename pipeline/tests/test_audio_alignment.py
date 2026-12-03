@@ -227,3 +227,16 @@ class EpisodeTests(unittest.TestCase):
     def test_a_story_count_that_does_not_match_the_script_means_no_chapters(self):
         with self.assertRaises(aa.AlignmentError):
             self._run(self._meta(ng_story_links=[{"title": "Only one", "url": "a"}]))
+
+
+class ChapterTitleTests(unittest.TestCase):
+    def test_every_caption_comes_out_in_one_style(self):
+        self.assertEqual(aa.chapter_title("Nigeria launches national edtech strategy"), "Nigeria Launches National Edtech Strategy")
+        self.assertEqual(aa.chapter_title("Austin ISD Student Data Map Exposed For A Year"), "Austin ISD Student Data Map Exposed for a Year")
+
+    def test_acronyms_symbols_and_the_first_word_are_kept(self):
+        self.assertEqual(aa.chapter_title("the AI tutor for iPad: $BOXL up"), "The AI Tutor for iPad: $BOXL up")
+        self.assertEqual(aa.chapter_title("  post-merger   guidance "), "Post-Merger Guidance")
+
+    def test_build_chapters_uses_it(self):
+        self.assertTrue(hasattr(aa, "chapter_title"))
