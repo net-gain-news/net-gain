@@ -230,7 +230,7 @@ class ProcessStoryClipsTests(unittest.TestCase):
         self.assertEqual(stored, [{"story": 1, "video_id": "CLIPVID"}])
         snippet = yt_mock.upload_video.call_args[0][2]
         self.assertEqual(snippet["title"], GOOD["title"])
-        self.assertIn("Watch the full episode: https://youtu.be/MAINVID", snippet["description"])
+        self.assertIn("Watch the full newscast: https://youtu.be/MAINVID", snippet["description"])
 
     def test_a_story_already_made_is_skipped_and_the_queue_is_dropped_when_all_are_done(self):
         self.meta["ng_youtube_clips"] = json.dumps([{"story": 1, "video_id": "a"}, {"story": 2, "video_id": "b"}])
