@@ -56,6 +56,18 @@ class Net_Gain_LinkedIn_Settings {
 		return $out;
 	}
 
+	/** Pure: the sponsor page's name as LinkedIn spells it (it must match the page's own name for the tag to work): whitespace tidied, at most 100 characters, no line breaks. */
+	public static function sanitize_sponsor_name( $raw ) {
+		$raw = is_string( $raw ) ? $raw : '';
+		return trim( substr( preg_replace( '/\s+/', ' ', $raw ), 0, 100 ) );
+	}
+
+	/** Pure: the sponsor line as typed (whitespace tidied, one line, at most 300 characters). "@" followed by the sponsor page's name becomes a tag of that page when the post is made. */
+	public static function sanitize_sponsor_line( $raw ) {
+		$raw = is_string( $raw ) ? $raw : '';
+		return trim( substr( preg_replace( '/\s+/', ' ', $raw ), 0, 300 ) );
+	}
+
 	/** Pure: should this episode be posted to LinkedIn? Same rule as the Kit email: on, and live after it was switched on. (A show that is on but has no page set stays eligible, so the pipeline reports the missing page instead of silently skipping it.) */
 	public static function episode_is_eligible( array $settings, array $step_status ) {
 		return Net_Gain_Kit_Settings::episode_is_eligible( $settings, $step_status );
@@ -69,6 +81,12 @@ class Net_Gain_LinkedIn_Settings {
 			'page_id' => self::sanitize_page_id( (string) get_post_meta( $show_id, 'ng_linkedin_page_id', true ) ),
 			// The show's own hashtags, as a list; the pipeline adds topic tags after them (linkedin_post.choose_hashtags).
 			'hashtags' => self::sanitize_hashtags( (string) get_post_meta( $show_id, 'ng_linkedin_hashtags', true ) ),
+			// The sponsor's line that closes the post (before the hashtags), with "@" + the sponsor page's name made a tag of that page.
+			'sponsor'  => array(
+				'line'    => self::sanitize_sponsor_line( (string) get_post_meta( $show_id, 'ng_linkedin_sponsor_line', true ) ),
+				'name'    => self::sanitize_sponsor_name( (string) get_post_meta( $show_id, 'ng_linkedin_sponsor_name', true ) ),
+				'page_id' => self::sanitize_page_id( (string) get_post_meta( $show_id, 'ng_linkedin_sponsor_page_id', true ) ),
+			),
 		);
 	}
 }

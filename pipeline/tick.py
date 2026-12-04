@@ -1744,6 +1744,7 @@ def linkedin_text(config, show, meta, headline, link, generate_fn, now):
     about either stand-in.
     """
     hashtags = linkedin_post.choose_hashtags((show.get("linkedin") or {}).get("hashtags"), meta.get("ng_entities"))
+    footer = linkedin_post.sponsor_footer((show.get("linkedin") or {}).get("sponsor"))
     names = linkedin_copy.story_names(meta.get("ng_story_links"))
     episode_date = meta.get("ng_episode_date", "")
 
@@ -1762,12 +1763,12 @@ def linkedin_text(config, show, meta, headline, link, generate_fn, now):
             tell("opens with the first story's name, because a new opening sentence could not be written", exc)
         # "Today" is only said on the episode's own day, in the zone the episode is dated in.
         same_day = episode_date == now.astimezone(show_zone(show, "script_timezone")).date().isoformat()
-        return linkedin_post.format_commentary(linkedin_copy.assemble(opening, names, link, meta.get("ng_audio_seconds"), same_day), hashtags)
+        return linkedin_post.format_commentary(linkedin_copy.assemble(opening, names, link, meta.get("ng_audio_seconds"), same_day), hashtags, footer=footer)
 
     if not meta.get("ng_meta_captivate_notes"):
         raise linkedin_post.LinkedInPostError("The episode has no story names or show notes to post.")
     tell("uses the earlier format (the show notes)", "the episode has no source stories")
-    return linkedin_post.build_commentary(linkedin_post.notes_paragraphs(meta.get("ng_meta_captivate_notes")), link, hashtags)
+    return linkedin_post.build_commentary(linkedin_post.notes_paragraphs(meta.get("ng_meta_captivate_notes")), link, hashtags, footer=footer)
 
 
 def linkedin_picture(wp, meta):

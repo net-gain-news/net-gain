@@ -201,6 +201,10 @@ class Net_Gain_CPT_Show {
 			'ng_linkedin_since'         => array( 'type' => 'string', 'default' => '' ),
 			'ng_linkedin_page_id'       => array( 'type' => 'integer', 'default' => 0 ),
 			'ng_linkedin_hashtags'      => array( 'type' => 'string', 'default' => '' ),
+			// The sponsor's line that closes each LinkedIn post and the sponsor's own LinkedIn page (name and number) so "@name" in the line is a real tag.
+			'ng_linkedin_sponsor_line'    => array( 'type' => 'string', 'default' => '' ),
+			'ng_linkedin_sponsor_name'    => array( 'type' => 'string', 'default' => '' ),
+			'ng_linkedin_sponsor_page_id' => array( 'type' => 'integer', 'default' => 0 ),
 			// Written only by POST /shows/{id}/index-snapshot (tick.py) - never
 			// hand-edited. Whole-snapshot replace on every successful fetch, so
 			// constituents can be added/removed in the sheet at any time with no

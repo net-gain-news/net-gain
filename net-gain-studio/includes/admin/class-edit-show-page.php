@@ -490,6 +490,31 @@ class Net_Gain_Edit_Show_Page {
 						</td>
 					</tr>
 
+					<tr>
+						<th><label for="ng_linkedin_sponsor_line">LinkedIn sponsor line</label></th>
+						<td>
+							<input type="text" id="ng_linkedin_sponsor_line" name="ng_linkedin_sponsor_line" class="large-text" value="<?php echo esc_attr( (string) $get( 'ng_linkedin_sponsor_line', '' ) ); ?>" placeholder="Brought to you by @Edsby, the student success platform for K-12.">
+							<p class="description">One line at the end of every LinkedIn post, just above the hashtags. Leave it blank for no sponsor line. Write the sponsor's name with an @ in front, exactly as in the next field, and the job turns it into a real tag of the sponsor's LinkedIn page (the page's administrators are notified). Spell K-12 in the usual way; the job gives it its non-breaking hyphen.</p>
+						</td>
+					</tr>
+
+					<tr>
+						<th><label for="ng_linkedin_sponsor_name">Sponsor's LinkedIn page name</label></th>
+						<td>
+							<input type="text" id="ng_linkedin_sponsor_name" name="ng_linkedin_sponsor_name" class="regular-text" value="<?php echo esc_attr( (string) $get( 'ng_linkedin_sponsor_name', '' ) ); ?>" placeholder="Edsby">
+							<p class="description">The page's name exactly as LinkedIn shows it (LinkedIn only makes the tag work when the name matches). If this or the page number below is missing, the line is posted as plain words with no tag.</p>
+						</td>
+					</tr>
+
+					<tr>
+						<th><label for="ng_linkedin_sponsor_page_id">Sponsor's LinkedIn page number</label></th>
+						<td>
+							<?php $li_sponsor_page = (int) $get( 'ng_linkedin_sponsor_page_id', 0 ); ?>
+							<input type="text" id="ng_linkedin_sponsor_page_id" name="ng_linkedin_sponsor_page_id" class="regular-text" value="<?php echo esc_attr( $li_sponsor_page ? (string) $li_sponsor_page : '' ); ?>" placeholder="Type the page number only">
+							<p class="description">Digits only: the number in the page's LinkedIn admin address, right after <code>/company/</code>. <strong><?php echo $li_sponsor_page ? 'Saved as page number ' . esc_html( (string) $li_sponsor_page ) . '.' : 'No page number is saved yet.'; ?></strong></p>
+						</td>
+					</tr>
+
 				</table>
 
 				<?php submit_button( 'Save changes' ); ?>

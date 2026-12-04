@@ -30,6 +30,11 @@ check( 'repeats in any case are dropped, junk is dropped', $L::sanitize_hashtags
 check( 'at most ten, each at most thirty characters', count( $L::sanitize_hashtags( 'a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12' ) ) === 10 && strlen( $L::sanitize_hashtags( str_repeat( 'x', 50 ) )[0] ) === 30 );
 check( 'nothing usable gives an empty list', $L::sanitize_hashtags( '' ) === array() && $L::sanitize_hashtags( null ) === array() && $L::sanitize_hashtags( '### ,,' ) === array() );
 
+// --- the sponsor line ----------------------------------------------------------
+check( 'the sponsor name is tidied and capped', $L::sanitize_sponsor_name( "  Edsby \n " ) === 'Edsby' && strlen( $L::sanitize_sponsor_name( str_repeat( 'x', 150 ) ) ) === 100 && $L::sanitize_sponsor_name( null ) === '' );
+check( 'the sponsor line is one tidy line, capped, K-12 and @ kept', $L::sanitize_sponsor_line( "Brought to you by @Edsby,\n the student success platform for K-12." ) === 'Brought to you by @Edsby, the student success platform for K-12.' && strlen( $L::sanitize_sponsor_line( str_repeat( 'y', 400 ) ) ) === 300 && $L::sanitize_sponsor_line( array( 1 ) ) === '' );
+check( 'the sponsor page number takes the admin address', $L::sanitize_page_id( 'https://www.linkedin.com/company/2982655/admin/dashboard/' ) === 2982655 && $L::sanitize_page_id( 'https://www.linkedin.com/company/edsby/?viewAsMember=true' ) === 0 );
+
 // --- which episodes may be posted -----------------------------------------------
 $on   = array( 'enabled' => true, 'since' => '2026-11-20 09:00:00', 'page_id' => 146769492 );
 $live = function ( $at, $status = 'done' ) { return array( 'website_published' => array( 'status' => $status, 'at' => $at ) ); };

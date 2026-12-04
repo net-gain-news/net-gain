@@ -18,6 +18,8 @@ import html
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from text_rules import apply_text_rules
+
 INTRO = "Today in edtech:"
 INVITATION = "Listen to today's episode:"
 
@@ -68,10 +70,36 @@ def _page_of(url):
     return (url or "").split("?", 1)[0].split("#", 1)[0].rstrip("/")
 
 
-def format_commentary(text, hashtags=(), limit=COMMENTARY_LIMIT):
-    """A finished post (plain text) in LinkedIn's format, with the hashtags after it."""
+def sponsor_footer(sponsor):
+    """
+    The sponsor's line in LinkedIn's format, or '' when the show has none. `sponsor` is the show's setting:
+    {"line": "Brought to you by @Edsby, the student success platform for K-12.", "name": "Edsby", "page_id": 2982655}.
+    "@" + the page's name in the line becomes a real tag of that page (LinkedIn's mention markup, which wants the page's own
+    name inside the brackets); with no page number or name saved, or when the line does not carry "@name", the line is
+    posted as plain words (the @ kept) rather than risk a tag that points nowhere. K-12 gets its non-breaking hyphen.
+    """
+    sponsor = sponsor or {}
+    line = apply_text_rules(" ".join(str(sponsor.get("line") or "").split()))
+    if not line:
+        return ""
+    name = " ".join(str(sponsor.get("name") or "").split())
+    try:
+        page_id = int(sponsor.get("page_id") or 0)
+    except (TypeError, ValueError):
+        page_id = 0
+    marker = "@" + name
+    if not (name and page_id > 0 and marker in line):
+        return escape_commentary(line)
+    before, after = line.split(marker, 1)
+    return escape_commentary(before) + f"@[{escape_commentary(name)}](urn:li:organization:{page_id})" + escape_commentary(after)
+
+
+def format_commentary(text, hashtags=(), limit=COMMENTARY_LIMIT, footer=""):
+    """A finished post (plain text) in LinkedIn's format, with the sponsor's line (already in LinkedIn's format) and then the hashtags after it."""
     hashtags = [word for word in (clean_hashtag(w) for w in hashtags or ()) if word]
     out = escape_commentary(text)
+    if footer:
+        out += "\n\n" + footer
     if hashtags:
         out += "\n\n" + " ".join(hashtag_markup(word) for word in hashtags)
     if len(out) > limit:
@@ -143,7 +171,7 @@ def escape_commentary(text):
     return "".join("\\" + ch if ch in _RESERVED else ch for ch in text)
 
 
-def build_commentary(paragraphs, url, hashtags=(), intro=INTRO, invitation=INVITATION, limit=COMMENTARY_LIMIT):
+def build_commentary(paragraphs, url, hashtags=(), intro=INTRO, invitation=INVITATION, limit=COMMENTARY_LIMIT, footer=""):
     """
     The post text. Whole paragraphs are dropped from the end, never cut mid-sentence, until it fits the limit; the opening
     line, the closing link and the hashtags are always kept. Raises if not even one paragraph fits.
@@ -157,7 +185,8 @@ def build_commentary(paragraphs, url, hashtags=(), intro=INTRO, invitation=INVIT
     def assemble(chosen):
         body = "\n\n".join(escape_commentary(p) for p in chosen)
         tags = "\n\n" + " ".join(hashtag_markup(word) for word in hashtags) if hashtags else ""
-        return f"{escape_commentary(intro)}\n\n{body}\n\n{escape_commentary(invitation)}\n{escape_commentary(url)}{tags}"
+        sponsor = "\n\n" + footer if footer else ""
+        return f"{escape_commentary(intro)}\n\n{body}\n\n{escape_commentary(invitation)}\n{escape_commentary(url)}{sponsor}{tags}"
 
     chosen = list(paragraphs)
     while len(chosen) > 1 and len(assemble(chosen)) > limit:

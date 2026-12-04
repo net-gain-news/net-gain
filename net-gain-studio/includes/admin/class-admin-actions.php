@@ -193,6 +193,9 @@ class Net_Gain_Admin_Actions {
 		}
 		update_post_meta( $show_id, 'ng_linkedin_page_id', Net_Gain_LinkedIn_Settings::sanitize_page_id( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_page_id'] ?? '' ) ) ) );
 		update_post_meta( $show_id, 'ng_linkedin_hashtags', implode( ' ', Net_Gain_LinkedIn_Settings::sanitize_hashtags( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_hashtags'] ?? '' ) ) ) ) );
+		update_post_meta( $show_id, 'ng_linkedin_sponsor_line', Net_Gain_LinkedIn_Settings::sanitize_sponsor_line( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_line'] ?? '' ) ) ) );
+		update_post_meta( $show_id, 'ng_linkedin_sponsor_name', Net_Gain_LinkedIn_Settings::sanitize_sponsor_name( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_name'] ?? '' ) ) ) );
+		update_post_meta( $show_id, 'ng_linkedin_sponsor_page_id', Net_Gain_LinkedIn_Settings::sanitize_page_id( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_page_id'] ?? '' ) ) ) );
 	}
 
 	public static function connect_captivate() {

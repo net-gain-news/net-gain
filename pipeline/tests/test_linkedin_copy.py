@@ -271,6 +271,16 @@ class PostingTests(unittest.TestCase):
         self.assertEqual(Image.open(io.BytesIO(picture)).size, (1200, 627))
         notice.assert_not_called()
 
+    def test_a_sponsor_line_is_tagged_between_the_schedule_line_and_the_hashtags(self):
+        show = dict(self.SHOW, linkedin=dict(self.SHOW["linkedin"], sponsor={
+            "line": "Brought to you by @Edsby, the student success platform for K-12.", "name": "Edsby", "page_id": 2982655}))
+        with patch.object(self.__class__, "SHOW", show):
+            client, _ = self.post(model([OPENING], [good_audit()])[0])
+        text = client.create_post.call_args[0][0]["commentary"]
+        self.assertIn("A new episode every weekday after markets close.\n\nBrought to you by @[Edsby](urn:li:organization:2982655), "
+                      "the student success platform for K\u201112.\n\n{hashtag|", text)
+        self.assertTrue(text.endswith("{hashtag|\\#|K12}"))
+
     def test_the_next_day_it_does_not_say_today(self):
         asked = [{"id": "a", "action": "post_linkedin", "status": "pending"}]      # an old episode is only posted when asked
         client, _ = self.post(model([OPENING], [good_audit()])[0], now=datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc), pending=asked)
@@ -286,6 +296,57 @@ class PostingTests(unittest.TestCase):
             client, notice = self.post(model([OPENING], [good_audit()])[0])
         self.assertTrue(client.create_post.call_args[0][0]["commentary"].startswith("Today in edtech:\n\nNotes."))
         self.assertIn("earlier format", notice.call_args.args[2])
+
+
+class SponsorFooterTests(unittest.TestCase):
+    SPONSOR = {"line": "Brought to you by @Edsby, the student success platform for K-12.", "name": "Edsby", "page_id": 2982655}
+    TAG = "@[Edsby](urn:li:organization:2982655)"
+
+    def test_the_name_with_an_at_sign_becomes_a_real_tag_and_k12_gets_its_non_breaking_hyphen(self):
+        self.assertEqual(
+            lp.sponsor_footer(self.SPONSOR),
+            f"Brought to you by {self.TAG}, the student success platform for K‑12.",
+        )
+
+    def test_no_line_or_nothing_set_adds_nothing(self):
+        self.assertEqual(lp.sponsor_footer(None), "")
+        self.assertEqual(lp.sponsor_footer({}), "")
+        self.assertEqual(lp.sponsor_footer(dict(self.SPONSOR, line="  ")), "")
+
+    def test_without_a_page_number_or_name_it_is_plain_words_with_no_tag(self):
+        for broken in (dict(self.SPONSOR, page_id=0), dict(self.SPONSOR, page_id=None), dict(self.SPONSOR, name="")):
+            text = lp.sponsor_footer(broken)
+            self.assertNotIn("urn:li:", text)
+            self.assertIn("Brought to you by \\@Edsby", text)
+
+    def test_a_line_that_does_not_carry_at_name_is_plain_words(self):
+        text = lp.sponsor_footer(dict(self.SPONSOR, line="Brought to you by Edsby."))
+        self.assertEqual(text, "Brought to you by Edsby.")
+
+    def test_other_reserved_characters_in_the_line_stay_escaped(self):
+        text = lp.sponsor_footer(dict(self.SPONSOR, line="Thanks (again) to @Edsby #sponsor"))
+        self.assertIn("\\(again\\)", text)
+        self.assertIn("\\#sponsor", text)
+        self.assertIn(self.TAG, text)
+
+    def test_it_sits_after_the_post_and_before_the_hashtags(self):
+        text = lp.format_commentary("Listen: x", ["education", "edtech"], footer=lp.sponsor_footer(self.SPONSOR))
+        order = [text.index("Listen"), text.index(self.TAG), text.index("{hashtag|")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn(f"\n\nBrought to you by {self.TAG}", text)
+        self.assertTrue(text.index("{hashtag|") > text.index("K‑12."))
+
+    def test_no_footer_leaves_the_post_exactly_as_before(self):
+        self.assertEqual(lp.format_commentary("Listen: x", ["a1"]), lp.format_commentary("Listen: x", ["a1"], footer=""))
+
+    def test_the_earlier_show_notes_format_carries_it_too(self):
+        text = lp.build_commentary(["Story."], "https://x.test/a/", ["edtech"], footer=lp.sponsor_footer(self.SPONSOR))
+        self.assertLess(text.index("https://x.test"), text.index(self.TAG))
+        self.assertLess(text.index(self.TAG), text.index("{hashtag|"))
+
+    def test_the_post_limit_counts_the_footer(self):
+        with self.assertRaises(lp.LinkedInPostError):
+            lp.format_commentary("x" * 2980, [], footer=lp.sponsor_footer(self.SPONSOR))
 
 
 if __name__ == "__main__":
