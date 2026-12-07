@@ -107,6 +107,10 @@ def build_system_prompt(guidelines_text, show_name):
         "reflects the host's real editorial judgment overriding your draft. "
         "Compare them and carry forward whatever changes the edit reveals - "
         "don't repeat the same issues today that were corrected there.\n"
+        "- Stock markets now trade nearly around the clock. Never say that a market, "
+        "an index or a share price \"closed\", and never refer to a \"market close\" "
+        "or \"closing\" price. Report a move as the day's move (rose, fell, gained, "
+        "lost), and where a time is needed say \"as of 4p ET\".\n"
         f"- {K12_PROMPT_RULE}\n"
         "- Output only the finished script text - no preamble, no notes to the "
         "editor, no commentary about your process."
@@ -126,7 +130,7 @@ def build_index_summary(index_snapshot, index_last_refresh_date, episode_date):
     Returns None (section omitted entirely) if there's no snapshot, or its
     last-refresh date isn't episode_date - a snapshot from a prior day must
     never be handed to the model as if it were today's, given script
-    generation's target_time can run close to the market-close refresh.
+    generation's target_time can run close to the daily 4p ET index refresh.
     """
     if not index_snapshot or index_last_refresh_date != episode_date:
         return None
@@ -166,7 +170,7 @@ def build_index_summary(index_snapshot, index_last_refresh_date, episode_date):
         )
 
     return (
-        f"Today's index closed at ${total:,.2f}, {direction} {abs(daily_pct):.1f}% "
+        f"As of 4p ET today the index stood at ${total:,.2f}, {direction} {abs(daily_pct):.1f}% "
         f"on the day. {move_summary}"
     )
 

@@ -85,6 +85,13 @@ class PromptBuildingTests(unittest.TestCase):
         self.assertIn("Always be upbeat.", prompt)
         self.assertIn("web_search", prompt)
 
+    def test_no_closing_price_wording_reaches_the_writer(self):
+        snapshot = {"total_index_value": 4800.0, "daily_change_percent": -0.7, "constituents": []}
+        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07")
+        self.assertIn("As of 4p ET today the index stood at $4,800.00, down 0.7%", summary)
+        self.assertNotIn("clos", summary)
+        self.assertIn('say "as of 4p ET"', build_system_prompt("g", "Show"))
+
     def test_user_message_with_no_history(self):
         message = build_user_message("2026-09-07", [])
         self.assertIn("2026-09-07", message)
@@ -112,8 +119,8 @@ class PromptBuildingTests(unittest.TestCase):
         self.assertNotIn("Your original draft", message)
 
     def test_user_message_includes_index_summary_when_given(self):
-        message = build_user_message("2026-09-07", [], index_summary="Today's index closed at $4,800.")
-        self.assertIn("Today's index closed at $4,800.", message)
+        message = build_user_message("2026-09-07", [], index_summary="The index stood at $4,800.")
+        self.assertIn("The index stood at $4,800.", message)
         self.assertIn("do not substitute", message)
 
     def test_user_message_omits_index_block_when_absent(self):
