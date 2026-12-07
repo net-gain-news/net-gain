@@ -94,7 +94,7 @@ class FormatTests(unittest.TestCase):
             "",
             "And what each development means for people working in education.",
             "",
-            "A new episode every weekday after markets close.",
+            "A new episode every weekday afternoon.",
         ]))
 
     def test_the_lead_story_is_told_once_by_the_top_line_and_never_listed(self):
@@ -277,7 +277,7 @@ class PostingTests(unittest.TestCase):
         with patch.object(self.__class__, "SHOW", show):
             client, _ = self.post(model([OPENING], [good_audit()])[0])
         text = client.create_post.call_args[0][0]["commentary"]
-        self.assertIn("A new episode every weekday after markets close.\n\nBrought to you by @[Edsby](urn:li:organization:2982655), "
+        self.assertIn("A new episode every weekday afternoon.\n\nBrought to you by @[Edsby](urn:li:organization:2982655), "
                       "the student success platform for K\u201112.\n\n{hashtag|", text)
         self.assertTrue(text.endswith("{hashtag|\\#|K12}"))
 

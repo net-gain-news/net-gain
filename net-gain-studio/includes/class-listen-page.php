@@ -47,7 +47,7 @@ class Net_Gain_Listen_Page {
 				'intro'  => 'The email signup, in its own band right under the episode, so the ask comes after the visitor has had the chance to listen. The same email box, button and small print are used again at the bottom of the page.',
 				'fields' => array(
 					'signup_heading' => array( 'Heading above the signup box', 'text', 'default', 'Liked it? Get it in your inbox every business day.', 'The heading beside the email box. Empty restores the standard wording.' ),
-					'signup_text'    => array( 'Sentence under that heading', 'text', 'hide', 'The same five minutes, plus a written summary and the source links, delivered every afternoon after market close.', 'One short sentence. Empty hides it.' ),
+					'signup_text'    => array( 'Sentence under that heading', 'text', 'hide', 'The same five minutes, plus a written summary and the source links, delivered every weekday afternoon.', 'One short sentence. Empty hides it.' ),
 					'card_kicker'    => array( 'Small label at the top of the signup box', 'text', 'hide', 'Free · every business day', 'A few words above the email box, in small capitals. Empty hides it.' ),
 					'placeholder'    => array( 'Grey hint text inside the email box', 'text', 'default', 'Your work email', 'Shown inside the empty email box until the visitor types. Empty restores the standard wording.' ),
 					'button'         => array( 'Signup button', 'text', 'default', 'Send me the daily episode', 'The words on the big red button. An arrow is added after them automatically; do not type one. The same wording is used on the lower signup box. Empty restores the standard wording.' ),

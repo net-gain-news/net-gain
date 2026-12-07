@@ -12,7 +12,7 @@ The words of an episode's LinkedIn post (operator's format, 2026-11-28). The pos
 
     And what each development means for people working in education.
 
-    A new episode every weekday after markets close.
+    A new episode every weekday afternoon.
 
 The fixed lines are the operator's own and always appear. The first story is told by the top line, so the bullets are the
 other stories' names: the
@@ -48,7 +48,7 @@ LIST_HEADER_LATER = "Also in this edtech newscast:"
 MARKET_TODAY = "Today's movement of top public edtech company share prices"
 MARKET_LATER = "How top public edtech company share prices moved"
 TAKEAWAY_LINE = "And what each development means for people working in education."
-SCHEDULE_LINE = "A new episode every weekday after markets close."
+SCHEDULE_LINE = "A new episode every weekday afternoon."
 
 WRITER_SCHEMA = {
     "type": "object",
