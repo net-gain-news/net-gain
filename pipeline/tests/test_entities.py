@@ -304,7 +304,7 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("OASBO", report["scanned"])
 
     def test_cap_keeps_topics_and_companies_first(self):
-        many = [tag(f"Place {i}", "place", BURNABY_Q.replace("Burnaby", f"Burnaby"), level="local") for i in range(45)]
+        many = [tag(f"Place {i}", "place", BURNABY_Q, level="local") for i in range(45)]
         many = [dict(t, name=f"Burnaby Place {i}") for i, t in enumerate(many)]
         many.append(tag("K-12 AI policy", "topic", OASBO_Q))
         out = entities.extract_entities(fake_model([story(*many)]), "S", "d", NOV19, {})
@@ -314,6 +314,132 @@ class ExtractTests(unittest.TestCase):
     def test_empty_result_is_an_error(self):
         with self.assertRaises(ValueError):
             entities.extract_entities(fake_model([]), "S", "d", "Just a short script with nothing named in it at all.", {})
+
+
+# Real sentences from the 2026-12-04 and 2026-12-08 newscasts, whose companies were never tagged.
+DEC = (
+    "Here's the latest from Net Gain Edtech, brought to you by Edsby.\n\n"
+    "The district has had reports that personal data has been accessed from Oxnard Union's Edupoint Synergy SIS.\n\n"
+    "The index's standout mover was 3P Learning, owner of Mathletics and Reading Eggs, which added fourteen percent.\n\n"
+    "Shares of Boxlight fell after Nasdaq's notice, and a group calling itself Qilin claimed the attack.\n"
+)
+
+
+def named(written, kind, name=None):
+    return {"as_written": written, "name": name or written, "kind": kind, "note": "n"}
+
+
+def names_model(names, stories=()):
+    def generate(**kw):
+        if kw["response_schema"] is entities.NAMES_SCHEMA:
+            return json.dumps({"names": names})
+        if kw["response_schema"] is entities.VERIFY_SCHEMA:
+            return json.dumps({"decisions": []})
+        return json.dumps({"stories": list(stories)})
+    return generate
+
+
+class CompanyPassTests(unittest.TestCase):
+    def test_companies_the_tagging_call_skipped_are_added_and_products_are_not(self):
+        out = entities.extract_entities(names_model([
+            named("Edupoint", "company"), named("Synergy", "product"), named("3P Learning", "company"),
+            named("Mathletics", "product"), named("Reading Eggs", "product"),
+        ]), "Net Gain Edtech", "d", DEC, {})
+        self.assertEqual([(t["name"], t["kind"]) for t in out], [("Edupoint", "company"), ("3P Learning", "company")])
+        self.assertTrue(all(t["evidence"] in DEC and t["slug"] for t in out))
+
+    def test_invented_names_non_companies_exchanges_and_the_sponsor_are_not_tags(self):
+        dropped = []
+        out = entities.find_names(names_model([
+            named("PowerSchool", "company"), named("Qilin", "criminal_group"), named("Jane Doe", "person"),
+            named("Nasdaq", "company"), named("Edsby", "company"), named("Net Gain Edtech", "company"),
+            named("Oxnard Union", "company", "Oxnard Union High School District"), named("Boxlight", "company"),
+        ]), "Net Gain Edtech", DEC, [], {}, dropped)
+        self.assertEqual([t["name"] for t in out], ["Boxlight"])
+        self.assertEqual(dropped[0][0], "PowerSchool")
+
+    def test_a_company_already_tagged_in_another_spelling_is_not_added_twice(self):
+        have = [entities._tag("Boxlight Corporation", "company")]
+        self.assertEqual(entities.find_names(names_model([named("Boxlight", "company")]), "S", DEC, have, {}), [])
+
+    def test_the_spelling_in_use_wins(self):
+        out = entities.find_names(names_model([named("Boxlight", "company")]), "S", DEC, [], {"Boxlight Corporation": "company"})
+        self.assertEqual([t["name"] for t in out], ["Boxlight Corporation"])
+
+    def test_organizations_are_added_too_even_with_only_common_words_in_the_name(self):
+        script = "The plans were laid before Parliament by the Department for Education.\n"
+        out = entities.find_names(names_model([
+            named("Parliament", "organization", "UK Parliament"), named("Department for Education", "organization"),
+        ]), "S", script, [], {})
+        self.assertEqual([(t["name"], t["kind"]) for t in out],
+                         [("UK Parliament", "organization"), ("Department for Education", "organization")])
+
+    def test_the_kind_already_in_use_wins(self):
+        out = entities.find_names(names_model([named("Boxlight", "organization")]), "S", DEC, [], {"Boxlight Corporation": "company"})
+        self.assertEqual([(t["name"], t["kind"]) for t in out], [("Boxlight Corporation", "company")])
+
+    def test_a_second_reading_adds_what_the_first_missed(self):
+        asked = []
+
+        def generate(**kw):
+            asked.append(kw["user_content"])
+            second = "ALREADY LISTED" in kw["user_content"]
+            return json.dumps({"names": [named("3P Learning", "company") if second else named("Edupoint", "company")]})
+
+        out = entities.find_names(generate, "S", DEC, [], {})
+        self.assertEqual([t["name"] for t in out], ["Edupoint", "3P Learning"])
+        self.assertIn("- Edupoint", asked[1].split("ALREADY LISTED")[1])
+
+    def test_a_name_after_an_abbreviation_is_found_whole(self):
+        script = "The summit is run by the U.S. Association of Latino Administrators.\n"
+        out = entities.find_names(names_model([named("U.S. Association of Latino Administrators", "organization")]), "S", script, [], {})
+        self.assertEqual(len(out), 1)
+
+    def test_well_known_products_are_not_companies(self):
+        script = "The ban covers YouTube and Instagram.\n"
+        self.assertEqual(entities.find_names(names_model([named("YouTube", "company"), named("Instagram", "company")]), "S", script, [], {}), [])
+
+    def test_a_note_that_names_a_person_is_left_empty(self):
+        script = "Jane Doe is to lead the Oklahoma Department of Education.\n"
+        item = dict(named("Oklahoma Department of Education", "organization"), note="Doe is to lead it.")
+        out = entities.find_names(names_model([item, named("Jane Doe", "person")]), "S", script, [], {})
+        self.assertEqual([(t["name"], t["note"]) for t in out], [("Oklahoma State Department of Education", "")])
+
+    def test_a_long_organization_name_is_not_thrown_away(self):
+        name = "North Carolina Principals and Assistant Principals' Association"
+        out = entities.find_names(names_model([named(name, "organization")]), "S", f"And the {name} opens its symposium.\n", [], {})
+        self.assertEqual([t["name"] for t in out], [name])
+
+    def test_the_names_pass_failing_keeps_the_other_tags(self):
+        def generate(**kw):
+            if kw["response_schema"] is entities.NAMES_SCHEMA:
+                raise RuntimeError("down")
+            if kw["response_schema"] is entities.VERIFY_SCHEMA:
+                return json.dumps({"decisions": []})
+            return json.dumps({"stories": [story(tag("Edupoint", "company",
+                    "The district has had reports that personal data has been accessed from Oxnard Union's Edupoint Synergy SIS."))]})
+        out = entities.extract_entities(generate, "S", "d", DEC, {})
+        self.assertEqual([t["name"] for t in out], ["Edupoint"])
+
+
+class BackfillNamesTests(unittest.TestCase):
+    def test_only_new_names_are_added_and_stored_tags_stay_as_they_are(self):
+        import backfill_entities
+
+        kept = dict(entities._tag("Boxlight Corporation", "company", "hand-checked note"), evidence="by hand")
+        episodes = [{"id": 7, "meta": {"ng_entities": [kept], "ng_script_final": DEC, "ng_episode_date": "d"}}]
+        proposals = backfill_entities.names_preview(names_model([named("Boxlight", "company"), named("3P Learning", "company")]), "S", episodes)
+        self.assertEqual([t["name"] for t in proposals["7"]], ["3P Learning"])
+
+        saved = {}
+
+        class WP:
+            def update_episode_meta(self, episode_id, meta):
+                saved[episode_id] = meta["ng_entities"]
+
+        backfill_entities.names_apply(WP(), episodes, proposals)
+        self.assertEqual(saved[7][0], kept)
+        self.assertEqual([t["name"] for t in saved[7]], ["Boxlight Corporation", "3P Learning"])
 
 
 class FakeWP:

@@ -61,6 +61,7 @@ ORG_ALIASES = {
 CANONICAL_NAMES = {
     "ontario-association-of-school-business-officials": "OASBO",
     "association-of-school-business-officials-international": "OASBO",
+    "oklahoma-department-of-education": "Oklahoma State Department of Education",
 }
 
 # Never tagged: the home country says nothing, the sponsor must not get editorial pages on a sponsored show, and the show's

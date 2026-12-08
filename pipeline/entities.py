@@ -30,6 +30,14 @@ Code now accepts a topic only on a sentence from a news story (news_paragraphs).
 reports, so each one now gets a second look at its whole story (check_privacy). Companies, organizations and places are
 still tagged from the whole script.
 
+Names review (2026-12-08): Edupoint and 3P Learning were missing although the scripts named them, and so were many
+organizations (Learning Forward on three days running). Companies and organizations rested on the one
+tagging call, which also had to work out places, topics and notes at low effort. The name scan could not back it up: it only
+knows places, a few agencies and names tagged before, so a name missed once stayed missed. find_names() is now a second call
+whose only job is to list every company and organization the narration names; code keeps one only when it is really written
+in the script.
+Products are deliberately not tagged (operator, 2026-12-08).
+
 Standing rules kept in code: the model reads the SPOKEN script only (the numbered "Stories & links" captions can carry a name an
 editor deliberately cut from the narration); individual people and criminal groups are never tags; the home country and the
 show's sponsor are never tags; extraction is enrichment, so ensure_entities() never raises.
@@ -46,9 +54,10 @@ from text_rules import K12_PROMPT_RULE, apply_text_rules
 logger = logging.getLogger("net_gain.entities")
 
 KINDS = ("company", "organization", "place", "topic")
+NAME_KINDS = ("company", "organization")    # what the second pass, find_names(), looks for
 LEVELS = ("local", "region", "country")
 MAX_ENTITIES = 32
-MAX_NAME_CHARS = 60
+MAX_NAME_CHARS = 90    # "North Carolina Principals and Assistant Principals' Association" is 63
 MAX_NOTE_CHARS = 240
 MAX_CANDIDATES = 40
 
@@ -400,6 +409,177 @@ def apply_place_chain(tags):
     return tags
 
 
+# ------------------------------------------------------------------ every company and organization named
+
+NAMES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "names": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "as_written": {"type": "string"},
+                    "name": {"type": "string"},
+                    # only NAME_KINDS become tags; the rest give the model somewhere to put what is neither
+                    "kind": {"type": "string", "enum": list(NAME_KINDS) + ["product", "person", "criminal_group", "other"]},
+                    "note": {"type": "string"},
+                },
+                "required": ["as_written", "name", "kind", "note"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["names"],
+    "additionalProperties": False,
+}
+
+# A name that ENDS like this is a district or school (a place), whatever else is in it.
+_SCHOOL_NAME = re.compile(r"\b(school district|school division|school board|public schools|(?:high|elementary|middle|secondary) school|isd)$", re.I)
+
+
+def build_names_prompt(show_name):
+    return (
+        f'You index "{show_name}", a daily audio newscast. Your only job is to list EVERY company and organization the script '
+        "names, anywhere in it: the opening preview, every news story, the market recap and the closing \"what to watch\" lines. "
+        "One counts however briefly it appears: a partner named in passing, the owner of a brand, one name in a list, an "
+        "investor, a conference host. Read sentence by sentence and do not stop at the main subjects.\n\n"
+        "- company: a business, including vendors, publishers, investors and the business behind a service that shares its name "
+        "(Duolingo, Spotify). A subsidiary named as a business counts.\n"
+        "- organization: a non-profit, association, union, foundation, political party, government department, agency, regulator, "
+        "legislature, court, university or research body. An office, committee or unit inside a larger body counts as that body. "
+        "A conference counts through its host: give the host organization when the script names or clearly implies one, and "
+        "nothing for an event title alone. A school, school district or school board is NOT an organization (use other).\n"
+        "- product: a product, app, platform or brand sold by a company with a DIFFERENT name (Mathletics is a product of 3P "
+        "Learning), or a feature of one. Products are not companies. When a company's name is written together with its product's "
+        "(\"Edupoint Synergy\"), give the company its own entry.\n"
+        "- person: any individual. criminal_group: any hacking group, ransomware gang or threat actor. other: anything else.\n"
+        "Never list as a company or organization: stock indexes, stock exchanges and their panels; a news outlet, website or "
+        "leak-site tracker named only as where information came from; a national government as a whole (\"the UK government\"); "
+        "the show, its index or its sponsor. YouTube, Instagram, Facebook, Threads and Snapchat are products, not companies.\n\n"
+        "as_written: the name copied EXACTLY as the script writes it. name: its common full name (Frontline Education for "
+        "Frontline; Federal Communications Commission for FCC). A body whose name many countries or states could have gets the "
+        "country or state the script is talking about (UK Parliament, Dutch House of Representatives, Nigeria Federal Ministry of "
+        "Education). The user message lists names already in use: when it is the same body, copy that spelling exactly, and list "
+        "it even if it is already tagged on this episode. note: ONE factual sentence, at most 35 words, on what the script said "
+        "about it, using only the script. No opinion, no names of individuals, no URLs. "
+        f"{K12_PROMPT_RULE}"
+    )
+
+
+_LEGAL_WORDS = {"the", "inc", "incorporated", "corp", "corporation", "ltd", "limited", "llc", "plc", "co", "company"}
+NEVER_NAME = {"nasdaq", "nasdaq-composite", "nyse", "new-york-stock-exchange", "s-and-p-500", "wall-street",
+              "russell-microcap-index", "ftse-russell-microcap-index", "nasdaq-hearings-panel",
+              # products of companies with other names, which the model tends to file as companies
+              "youtube", "instagram", "facebook", "threads", "whatsapp", "snapchat", "chatgpt", "gemini"}
+
+
+def name_key(name):
+    """One key for the spellings of a name: legal endings and full stops do not make a different thing (Boxlight, Boxlight Corporation)."""
+    words = [w for w in slugify(str(name or "").replace(".", "")).split("-") if w and w not in _LEGAL_WORDS]
+    return "-".join(words)
+
+
+def _sentence_with(written, sentences):
+    pattern = re.compile(r"(?<![a-z0-9])" + re.escape(norm(written)) + r"(?![a-z0-9])")
+    return next((s for s in sentences if pattern.search(norm(s))), None)
+
+
+def _fuller_form(name, written):
+    """True when `name` is what the script wrote, or that with words added: "UK Parliament" for "Parliament". Names made only of
+    common words (Department for Education) cannot be matched any other way."""
+    words = set(name_key(written).split("-")) - {""}
+    return bool(words) and words <= set(name_key(name).split("-"))
+
+
+def _name_sentences(script):
+    """Sentences, not broken after "U.S." or "U.K." (the name that follows would be cut off from its own beginning)."""
+    out = []
+    for sentence in _sentences(script):
+        if out and re.search(r"\b[A-Z]\.[A-Z]\.$", out[-1]):
+            out[-1] += " " + sentence
+        else:
+            out.append(sentence)
+    return out
+
+
+def _ask_names(anthropic_generate, show_name, script, in_use, listed=None):
+    names = "\n".join(f"- {n}" for n in sorted(in_use)) or "(none yet)"
+    again = ""
+    if listed is not None:
+        again = ("\n\nALREADY LISTED FOR THIS EPISODE. Read the script again and give ONLY what is missing from this list; an empty "
+                 "list is the right answer when nothing is:\n" + ("\n".join(f"- {n}" for n in sorted(listed)) or "(nothing)"))
+    text = anthropic_generate(system=build_names_prompt(show_name),
+                              user_content=f"NAMES ALREADY IN USE:\n{names}{again}\n\nSCRIPT:\n{script}",
+                              tools=[], response_schema=NAMES_SCHEMA, effort="medium")
+    return json.loads(text).get("names") or []
+
+
+def _names_a_person(note, items):
+    """True when the note contains the surname of someone the same reading listed as a person."""
+    surnames = [words[-1] for i in items if i.get("kind") == "person" for words in [re.findall(r"[\w'-]{3,}", str(i.get("as_written") or ""))] if words]
+    return any(re.search(r"(?<![\w])" + re.escape(surname) + r"(?![\w])", note) for surname in surnames)
+
+
+def _new_name_tags(items, script, have, known, dropped=None, people=()):
+    """The model's items that are companies or organizations, really written in the script and not yet in `have` (which grows)."""
+    known_by_key = {name_key(n): (n, kind) for n, kind in known.items() if kind in NAME_KINDS}
+    sentences = _name_sentences(script)
+    found = []
+    for item in items:
+        kind = item.get("kind")
+        name = re.sub(r"\s+", " ", str(item.get("name") or "")).strip()
+        written = re.sub(r"\s+", " ", str(item.get("as_written") or "")).strip()
+        if kind not in NAME_KINDS or not name or not written or len(name) > MAX_NAME_CHARS:
+            continue
+        if normalized_kind(name, kind) == "place" or _SCHOOL_NAME.search(name):
+            continue
+        name, kind = known_by_key.get(name_key(name), (name, kind))    # one spelling and one kind per name across the archive
+        name = gazetteer.CANONICAL_NAMES.get(slugify(name), name)
+        slug = slugify(name)
+        if slug in gazetteer.NEVER_TAG or slug in NEVER_NAME or slug.startswith("edsby") or slug in TOPIC_BY_SLUG:
+            continue
+        key, written_key = name_key(name), name_key(written)
+        if not slug or key in have or written_key in have:
+            continue
+        sentence = _sentence_with(written, sentences)
+        if sentence is None:
+            why = "it is not written in the script"
+        elif not (_fuller_form(name, written) or name_supported(name, sentence) or name_supported(name, written)):
+            why = "its sentence does not name it"
+        else:
+            why = None
+        if why:
+            logger.info("Dropped name %r: %s", name, why)
+            if dropped is not None:
+                dropped.append((name, why))
+            continue
+        have |= {key, written_key}
+        note = _clean_note(item.get("note"))
+        if _names_a_person(note, list(items) + list(people)):    # a public line about a company must not name anyone
+            note = ""
+        found.append(_tag(name, kind, note, "", "", sentence))
+    return found
+
+
+def find_names(anthropic_generate, show_name, final_script, tags, known=None, dropped=None):
+    """The companies and organizations the narration names that `tags` does not have, as new tags. Asked twice: one reading
+    misses a few names, so the second is shown what the first found and asked only for the rest."""
+    known = known or {}
+    script = spoken_script(final_script)
+    in_use = {n for n, kind in known.items() if kind in NAME_KINDS or not kind} | {t["name"] for t in tags if t["kind"] in NAME_KINDS}
+    have = {name_key(t["name"]) for t in tags}
+    first = _ask_names(anthropic_generate, show_name, script, in_use)
+    found = _new_name_tags(first, script, have, known, dropped)
+    try:
+        listed = {str(i.get("name") or "") for i in first} | {t["name"] for t in tags if t["kind"] in NAME_KINDS}
+        second = _ask_names(anthropic_generate, show_name, script, in_use, listed - {""})
+        found += _new_name_tags(second, script, have, known, dropped, people=first)
+    except Exception:    # the second reading only adds
+        logger.warning("The second names reading failed; keeping the first.", exc_info=True)
+    return found
+
+
 # ------------------------------------------------------------------ the name scan
 
 
@@ -581,6 +761,13 @@ def extract_entities(anthropic_generate, show_name, episode_date, final_script, 
     tags = flatten_and_verify(raw, script, known, dropped, news="\n\n".join(news))
     model_count = len(tags)
 
+    named = []
+    try:
+        named = find_names(anthropic_generate, show_name, final_script, tags, known, dropped)
+        tags += named
+    except Exception:    # this pass only adds; a failure leaves the other tags as they are
+        logger.warning("The names pass failed; companies or organizations may be missing.", exc_info=True)
+
     added = []
     try:
         candidates = gazetteer_candidates(script, tags, known)
@@ -597,8 +784,13 @@ def extract_entities(anthropic_generate, show_name, episode_date, final_script, 
     if not tags:
         raise ValueError("no usable tags")
     if isinstance(report, dict):
-        report.update({"dropped": dropped, "scanned": added, "model": model_count})
+        report.update({"dropped": dropped, "named": [t["name"] for t in named], "scanned": added, "model": model_count})
     return tags
+
+
+def sort_tags(tags):
+    """Tags in the stored order: topics, then companies, organizations and places. Nothing is cut."""
+    return sorted(tags, key=_sort_key)
 
 
 def known_entity_kinds(episodes, exclude_id=None):
