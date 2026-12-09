@@ -120,6 +120,9 @@ class FlattenTests(unittest.TestCase):
         tags, _ = self.run_flatten([story(tag("Ontario Association of School Business Officials", "organization", OASBO_Q)), story(tag("OASBO", "organization", OASBO_Q))])
         self.assertEqual([(t["name"], t["slug"]) for t in tags], [("OASBO", "oasbo")])
 
+    def test_asbo_international_is_not_ontarios_oasbo(self):
+        self.assertEqual(entities.gazetteer.CANONICAL_NAMES["association-of-school-business-officials-international"], "ASBO International")
+
     def test_known_spelling_is_restored_and_duplicates_merge(self):
         tags, _ = self.run_flatten([story(tag("burnaby school district", "place", BURNABY_Q, level="local", note="One.")),
                                     story(tag("Burnaby School District", "place", BURNABY_Q, level="local", note="Two."))],

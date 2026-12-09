@@ -60,7 +60,8 @@ ORG_ALIASES = {
 # never gets two topic pages. (OASBO is how the script says it; the model sometimes expands it.)
 CANONICAL_NAMES = {
     "ontario-association-of-school-business-officials": "OASBO",
-    "association-of-school-business-officials-international": "OASBO",
+    # ASBO International is a separate body from Ontario's OASBO; the two must never be merged.
+    "association-of-school-business-officials-international": "ASBO International",
     "oklahoma-department-of-education": "Oklahoma State Department of Education",
 }
 
