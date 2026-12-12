@@ -19,7 +19,7 @@ import time
 import anthropic
 
 import youtube_client as yt
-from captivate_client import CaptivateClient, episode_update_payload, secure_show_ad_slots
+from captivate_client import CaptivateClient, episode_update_payload, secure_show_ad_slots, set_episode_link
 from config import load_config
 from metadata_generation import generate_metadata_for_episode
 from notify import notify_failure
@@ -177,6 +177,12 @@ def main(argv):
         if name not in args.skip:
             results[name] = fn()
             print(name, "->", results[name])
+    if "website" in results and "captivate" not in args.skip:
+        # The page may have been renamed, so Captivate's own address for the episode is set last, from the final address.
+        cap_id = (meta.get("ng_url_captivate") or "").rsplit("/", 1)[-1]
+        if cap_id and results["website"]:
+            captivate = CaptivateClient(config["CAPTIVATE_USER_ID"], config["CAPTIVATE_API_TOKEN"])
+            print("captivate address ->", set_episode_link(captivate, show["captivate_show_id"], cap_id, results["website"]))
     if "youtube" not in args.skip:
         meta = wp.get_episode(args.episode_id).get("meta", {})      # the page address may have changed
         print("youtube ->", push_to_youtube(wp, show, args.episode_id, meta))

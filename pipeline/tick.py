@@ -54,7 +54,7 @@ import alert_memory
 from audio_replacement import captivate_episode_id, process_audio_replacements
 from captivate_client import (
     CAPTIVATE_ACCOUNT_TIMEZONE, CaptivateClient, extract_episodes, find_existing_episode, secure_show_ad_slots,
-    slot_problems, unwrap_episode, v2_post_roll_count,
+    set_episode_link, slot_problems, unwrap_episode, v2_post_roll_count,
 )
 from config import ConfigError, load_config
 from kit_client import KitClient, KitError
@@ -1044,6 +1044,20 @@ def _normalize_wp_text(text):
     return text
 
 
+def point_captivate_at_page(wp, captivate, config, show, episode_id, permalink):
+    """Gives the Captivate episode its page on the website as its own address, so a feed reader's item opens the story and not
+    the show page. Never raises: the episode is already live everywhere, so a failure here is an alert, not a failed step."""
+    cap_id = (wp.get_episode(episode_id).get("meta", {}).get("ng_url_captivate") or "").rsplit("/", 1)[-1]
+    if not (captivate and cap_id and permalink and show.get("captivate_show_id")):
+        return
+    try:
+        outcome = set_episode_link(captivate, show["captivate_show_id"], cap_id, permalink)
+        logger.info("Captivate episode %s address %s (%s).", cap_id, outcome, permalink)
+    except Exception as exc:
+        logger.exception("Could not set the Captivate address of episode %s", episode_id)
+        notify_failure(config, show["name"], "captivate_link", f"Captivate episode {cap_id} is live but its address was not set to {permalink}: {exc}")
+
+
 def publish_episode_to_website(wp, client, config, show, episode, captivate=None):
     """Publishes (or refreshes) the episode's website page and, once Captivate is live too, the signature strip; never raises."""
     episode_id = episode["id"]
@@ -1064,6 +1078,7 @@ def publish_episode_to_website(wp, client, config, show, episode, captivate=None
         verify_website_publish(result.get("permalink"), wp.get_episode(episode_id).get("meta", {}))
         wp.update_step(episode_id, "website_published", "done")
         logger.info("Published episode %s to the website for %s.", episode_id, show["name"])
+        point_captivate_at_page(wp, captivate, config, show, episode_id, result.get("permalink"))
         refresh_strip_when_live(wp, show, episode_id)    # the founder's email signature shows the latest newscast, once it is live everywhere it links
     except Exception as exc:
         logger.exception("Website publish failed for episode %s (%s)", episode_id, show["name"])

@@ -315,7 +315,7 @@ def episode_update_payload(episode, captivate_show_id, media_id):
     response has no value for are omitted rather than guessed.
     """
     published = parse_captivate_timestamp(episode["published_date"])
-    return {
+    payload = {
         "shows_id": captivate_show_id,
         "title": episode["title"],
         "itunes_title": episode.get("itunes_title") or "",
@@ -331,6 +331,40 @@ def episode_update_payload(episode, captivate_show_id, media_id):
         "episode_number": episode["episode_number"],
         "itunes_block": episode.get("itunes_block") or "false",
     }
+    # The episode's own web address (the feed item's <link>). Resent when it has one, so no later update ever clears it.
+    if episode.get("link"):
+        payload["link"] = episode["link"]
+    return payload
+
+
+def set_episode_link(captivate, captivate_show_id, episode_id, url):
+    """
+    Points one Captivate episode's own address (the <link> of its feed item) at `url`, its page on the website. Confirmed
+    live 2026-12-11: PUT /episodes/{id} accepts `link`, and a full-field PUT with it changed nothing else and added no slot.
+    Reads first and does nothing when the address is already right; reads back afterwards and raises if anything else moved
+    or the address did not take. Returns "set", or "already set" when there was nothing to do. The caller handles errors.
+    """
+    captivate.ensure_authenticated()
+    before = unwrap_episode(captivate.get_episode(episode_id))
+    if before.get("link") == url:
+        return "already set"
+    payload = episode_update_payload(before, captivate_show_id, before["media_id"])
+    payload["link"] = url
+    captivate.update_episode(episode_id, payload)
+    after = unwrap_episode(captivate.get_episode(episode_id))
+    problems = [
+        f"{key} changed ({before.get(key)!r} -> {after.get(key)!r})"
+        for key in ("media_id", "status", "episode_number", "title")
+        if before.get(key) != after.get(key)
+    ]
+    if after.get("link") != url:
+        problems.append(f"link is {after.get('link')!r}, expected {url!r}")
+    if problems:
+        raise CaptivateError("Captivate episode link update did not come back as expected: " + "; ".join(problems))
+    slot_problems = secure_show_ad_slots(captivate, captivate_show_id, episode_id)
+    if slot_problems:
+        raise CaptivateError("AD SLOT PROBLEM after setting the episode link: " + "; ".join(slot_problems))
+    return "set"
 
 
 # --- ad slots -----------------------------------------------------------------------------------------------------
