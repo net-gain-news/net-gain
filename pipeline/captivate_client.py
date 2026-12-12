@@ -342,12 +342,13 @@ def set_episode_link(captivate, captivate_show_id, episode_id, url):
     Points one Captivate episode's own address (the <link> of its feed item) at `url`, its page on the website. Confirmed
     live 2026-12-11: PUT /episodes/{id} accepts `link`, and a full-field PUT with it changed nothing else and added no slot.
     Reads first and does nothing when the address is already right; reads back afterwards and raises if anything else moved
-    or the address did not take. Returns "set", or "already set" when there was nothing to do. The caller handles errors.
+    the address did not take, or its ad slots differ from before. Returns "set", or "already set" when there was nothing to do. The caller handles errors.
     """
     captivate.ensure_authenticated()
     before = unwrap_episode(captivate.get_episode(episode_id))
     if before.get("link") == url:
         return "already set"
+    slots_before = captivate.get_media_slots(before["media_id"])
     payload = episode_update_payload(before, captivate_show_id, before["media_id"])
     payload["link"] = url
     captivate.update_episode(episode_id, payload)
@@ -361,9 +362,10 @@ def set_episode_link(captivate, captivate_show_id, episode_id, url):
         problems.append(f"link is {after.get('link')!r}, expected {url!r}")
     if problems:
         raise CaptivateError("Captivate episode link update did not come back as expected: " + "; ".join(problems))
-    slot_problems = secure_show_ad_slots(captivate, captivate_show_id, episode_id)
-    if slot_problems:
-        raise CaptivateError("AD SLOT PROBLEM after setting the episode link: " + "; ".join(slot_problems))
+    # Judged against the slots the episode had a moment ago, not against today's rule for a new episode: an older one may carry
+    # a sponsor ad by hand, and this update must neither add nor remove anything.
+    if captivate.get_media_slots(after["media_id"]) != slots_before:
+        raise CaptivateError("AD SLOTS CHANGED after setting the episode link; check the episode on Captivate.")
     return "set"
 
 

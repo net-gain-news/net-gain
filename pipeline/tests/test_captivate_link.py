@@ -1,7 +1,6 @@
 import os
 import sys
 import unittest
-from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -31,8 +30,10 @@ class FakeCaptivate:
         if self.store_link and "link" in payload:
             self.episode["link"] = payload["link"]
 
-    def get_show(self, show_id):
-        return {"show": {}}
+    def get_media_slots(self, media_id):
+        return list(self.slots)
+
+    slots = [{"type": "post", "slot_type": "dynamic", "total_ad_slots": 1, "subSlots": [{"media_name": "Old sponsor ad"}]}]
 
 
 class Payload(unittest.TestCase):
@@ -71,10 +72,19 @@ class SetLink(unittest.TestCase):
         with self.assertRaises(cc.CaptivateError):
             cc.set_episode_link(cap, "show", "ep-1", PAGE)
 
-    def test_an_ad_slot_problem_after_the_update_is_raised(self):
-        with mock.patch.object(cc, "secure_show_ad_slots", return_value=["it has no ad slots at all"]):
-            with self.assertRaises(cc.CaptivateError):
-                cc.set_episode_link(FakeCaptivate(), "show", "ep-1", PAGE)
+    def test_an_older_episodes_hand_set_ad_slots_are_left_alone_and_not_a_problem(self):
+        self.assertEqual(cc.set_episode_link(FakeCaptivate(), "show", "ep-1", PAGE), "set")
+
+    def test_raises_when_the_update_changed_the_ad_slots(self):
+        cap = FakeCaptivate()
+        original = cap.update_episode
+
+        def clobbering(episode_id, payload):
+            original(episode_id, payload)
+            cap.slots = []
+        cap.update_episode = clobbering
+        with self.assertRaises(cc.CaptivateError):
+            cc.set_episode_link(cap, "show", "ep-1", PAGE)
 
 
 if __name__ == "__main__":
