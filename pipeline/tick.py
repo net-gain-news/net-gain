@@ -120,23 +120,6 @@ YOUTUBE_PUBLISH_DELAY_MINUTES = 5
 # every show ('site_timezone'), so it follows that setting rather than a
 # copy of it kept here; only the youtube_publish_due() delay comparison needs it.
 
-# Edtech Index (Google Sheet sync, 2026-09-21): "at least once a business
-# day... as of North American market close" is the user's own framing, so
-# this is pinned to NYSE/NASDAQ's own 4:00pm close in its own timezone, not
-# to any show's recording_timezone - index freshness is inherently on the
-# market's clock, not the show's. The buffer gives the sheet's own hourly
-# GOOGLEFINANCE recalculation (confirmed set with the user, 2026-09-21) a
-# little room to have already settled by the time this checks. Deliberately
-# kept short (10 min, not a wider margin) per the user's explicit call
-# (2026-10-20, up from 5 after the 16:05 ET pull caught unsettled day-change
-# figures): this refresh has to land before Net Gain Edtech's script
-# generation (no earlier than 16:15 ET) picks it up same-day - freshness
-# matters more here than settling margin.
-MARKET_TIMEZONE = ZoneInfo("America/New_York")
-MARKET_CLOSE_HOUR = 16
-MARKET_CLOSE_BUFFER_MINUTES = 10
-
-
 def _gmt_mysql(dt):
     return dt.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -898,13 +881,13 @@ def process_publish_watchdog(config, show, now=None, memory=None):
 
 def index_refresh_due(show):
     """
-    True once per business day, after North American market close, for any
-    show with an index sheet configured (ng_index_sheet_url) - or
-    immediately, regardless of time of day, if a manual 'refresh_index'
-    pending action is waiting. Unlike this file's other *_due() helpers,
-    there's no per-episode dimension here, so this takes/returns just the
-    show. A show with no sheet configured is a valid, expected state (only
-    Edtech has one today) - not an error, just nothing to do.
+    True once per weekday, from the show's own market snapshot time (a per-show
+    setting, read in its own time zone), for any show with an index sheet
+    configured (ng_index_sheet_url) - or immediately, regardless of time of day,
+    if a manual 'refresh_index' pending action is waiting. Unlike this file's
+    other *_due() helpers, there's no per-episode dimension here, so this
+    takes/returns just the show. A show with no sheet configured is a valid,
+    expected state (only Edtech has one today) - not an error, just nothing to do.
     """
     pending_actions = [
         a for a in show.get("pending_actions", []) or []
@@ -917,17 +900,15 @@ def index_refresh_due(show):
     if pending_actions:
         return True, pending_actions
 
-    now_market = datetime.now(MARKET_TIMEZONE)
-    if now_market.weekday() >= 5:  # Saturday/Sunday - the sheet's own prices are last Friday's close either way.
+    hour, minute, zone = edtech_index.snapshot_schedule(show)
+    now = datetime.now(zone)
+    if now.weekday() >= 5:  # Saturday/Sunday.
         return False, pending_actions
 
-    close_threshold = now_market.replace(
-        hour=MARKET_CLOSE_HOUR, minute=MARKET_CLOSE_BUFFER_MINUTES, second=0, microsecond=0
-    )
-    if now_market < close_threshold:
+    if now < now.replace(hour=hour, minute=minute, second=0, microsecond=0):
         return False, pending_actions
 
-    if show.get("index_last_refresh_date") == now_market.date().isoformat():
+    if show.get("index_last_refresh_date") == now.date().isoformat():
         return False, pending_actions
 
     return True, pending_actions

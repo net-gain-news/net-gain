@@ -25,6 +25,7 @@ import io
 import logging
 import re
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 
@@ -51,6 +52,35 @@ COLUMN_COUNT = 10
 
 class EdtechIndexError(RuntimeError):
     pass
+
+
+# When a show's snapshot is taken if the plugin sends nothing (see the plugin's Net_Gain_Index_Schedule, which this mirrors).
+DEFAULT_SNAPSHOT_TIME = "16:10"
+DEFAULT_SNAPSHOT_ZONE = "America/New_York"
+
+ZONE_LABELS = {
+    "America/New_York": "ET", "America/Toronto": "ET", "America/Chicago": "CT", "America/Denver": "MT",
+    "America/Los_Angeles": "PT", "America/Vancouver": "PT",
+}
+
+
+def snapshot_schedule(show):
+    """(hour, minute, ZoneInfo) of the show's weekday market snapshot. A missing or unreadable setting falls back to the default."""
+    time_text = show.get("index_snapshot_time") or DEFAULT_SNAPSHOT_TIME
+    match = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", time_text) or re.fullmatch(r"(\d\d):(\d\d)", DEFAULT_SNAPSHOT_TIME)
+    try:
+        zone = ZoneInfo(show.get("index_snapshot_timezone") or DEFAULT_SNAPSHOT_ZONE)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo(DEFAULT_SNAPSHOT_ZONE)
+    return int(match.group(1)), int(match.group(2)), zone
+
+
+def snapshot_label(show):
+    """"4p ET", "4:10p ET": how the show's snapshot time is said."""
+    hour, minute, zone = snapshot_schedule(show)
+    clock = str(hour % 12 or 12) + (f":{minute:02d}" if minute else "")
+    name = ZONE_LABELS.get(zone.key) or datetime.now(zone).tzname()
+    return f"{clock}{'a' if hour < 12 else 'p'} {name}"
 
 
 def _csv_export_url(sheet_id, gid):

@@ -126,6 +126,32 @@ class Net_Gain_Edit_Show_Page {
 					</tr>
 
 					<tr>
+						<th><label for="ng_index_snapshot_time">Market snapshot time</label></th>
+						<td>
+							<?php
+							$snapshot_time = Net_Gain_Index_Schedule::sanitize_time( $is_new ? '' : $get( 'ng_index_snapshot_time' ) );
+							$snapshot_zone = Net_Gain_Index_Schedule::sanitize_zone( $is_new ? '' : $get( 'ng_index_snapshot_timezone' ) );
+							?>
+							<input type="time" id="ng_index_snapshot_time" name="ng_index_snapshot_time" value="<?php echo esc_attr( $snapshot_time ); ?>" required>
+							<select id="ng_index_snapshot_timezone" name="ng_index_snapshot_timezone">
+								<?php echo Net_Gain_Timezones::select_options( $snapshot_zone ); ?>
+							</select>
+							<p class="description">When the market snapshot is taken, each weekday, for a show with an index sheet connected. Markets trade almost around the clock, so this is simply the moment you choose to record the figures. Scripts and the index page say the figures are "as of" this time.</p>
+							<p class="description">Set it a few minutes before the script generation time: a script only includes the index if that day's snapshot has already been taken. Sheet prices from Google Finance can lag by up to 20 minutes.</p>
+							<?php
+							$script_time = $is_new ? '' : (string) $get( 'ng_target_time' );
+							if ( $get( 'ng_index_sheet_url' ) && '' !== $script_time ) :
+								$taken   = new DateTime( 'today ' . $snapshot_time, new DateTimeZone( $snapshot_zone ) );
+								$written = new DateTime( 'today ' . $script_time, new DateTimeZone( Net_Gain_Timezones::script_zone( $show_id ) ) );
+								if ( $taken >= $written ) :
+									?>
+									<p class="description" style="color:#b32d2e"><strong>The snapshot is not taken before the script is generated, so scripts will leave the index out.</strong></p>
+								<?php endif; ?>
+							<?php endif; ?>
+						</td>
+					</tr>
+
+					<tr>
 						<th>Publish mode</th>
 						<td>
 							<?php $publish_mode = $get( 'ng_publish_mode', 'immediate' ); ?>

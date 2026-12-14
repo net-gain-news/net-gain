@@ -112,6 +112,8 @@ class Net_Gain_Admin_Actions {
 
 		update_post_meta( $show_id, 'ng_target_time', sanitize_text_field( wp_unslash( $_POST['ng_target_time'] ?? '' ) ) );
 		update_post_meta( $show_id, 'ng_script_timezone', Net_Gain_Timezones::sanitize( wp_unslash( $_POST['ng_script_timezone'] ?? '' ) ) );
+		update_post_meta( $show_id, 'ng_index_snapshot_time', Net_Gain_Index_Schedule::sanitize_time( sanitize_text_field( wp_unslash( $_POST['ng_index_snapshot_time'] ?? '' ) ) ) );
+		update_post_meta( $show_id, 'ng_index_snapshot_timezone', Net_Gain_Index_Schedule::sanitize_zone( wp_unslash( $_POST['ng_index_snapshot_timezone'] ?? '' ) ) );
 		update_post_meta( $show_id, 'ng_lookback_days', max( 1, (int) ( $_POST['ng_lookback_days'] ?? 30 ) ) );
 
 		$publish_mode = ( 'scheduled' === ( $_POST['ng_publish_mode'] ?? '' ) ) ? 'scheduled' : 'immediate';

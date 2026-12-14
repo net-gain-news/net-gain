@@ -94,7 +94,7 @@ class Net_Gain_REST_Index_Snapshot {
 		);
 
 		update_post_meta( $show_id, 'ng_index_snapshot', $snapshot );
-		update_post_meta( $show_id, 'ng_index_last_refresh_date', current_time( 'Y-m-d' ) );
+		update_post_meta( $show_id, 'ng_index_last_refresh_date', Net_Gain_Index_Schedule::today( $show_id ) );
 		update_post_meta(
 			$show_id,
 			'ng_index_last_refresh_status',

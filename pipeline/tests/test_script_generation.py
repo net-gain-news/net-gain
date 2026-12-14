@@ -80,17 +80,17 @@ class FilterRecentEpisodesForContextTests(unittest.TestCase):
 
 class PromptBuildingTests(unittest.TestCase):
     def test_system_prompt_includes_guidelines_and_show_name(self):
-        prompt = build_system_prompt("Always be upbeat.", "Net Gain Edtech")
+        prompt = build_system_prompt("Always be upbeat.", "Net Gain Edtech", "4p ET")
         self.assertIn("Net Gain Edtech", prompt)
         self.assertIn("Always be upbeat.", prompt)
         self.assertIn("web_search", prompt)
 
     def test_no_closing_price_wording_reaches_the_writer(self):
         snapshot = {"total_index_value": 4800.0, "daily_change_percent": -0.7, "constituents": []}
-        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07")
+        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
         self.assertIn("As of 4p ET today the index stood at $4,800.00, down 0.7%", summary)
         self.assertNotIn("clos", summary)
-        self.assertIn('say "as of 4p ET"', build_system_prompt("g", "Show"))
+        self.assertIn('say "as of 4:10p ET"', build_system_prompt("g", "Show", "4:10p ET"))
 
     def test_user_message_with_no_history(self):
         message = build_user_message("2026-09-07", [])
@@ -137,18 +137,18 @@ class BuildIndexSummaryTests(unittest.TestCase):
         }
 
     def test_none_when_no_snapshot(self):
-        self.assertIsNone(build_index_summary({}, "2026-09-07", "2026-09-07"))
-        self.assertIsNone(build_index_summary(None, "2026-09-07", "2026-09-07"))
+        self.assertIsNone(build_index_summary({}, "2026-09-07", "2026-09-07", "4p ET"))
+        self.assertIsNone(build_index_summary(None, "2026-09-07", "2026-09-07", "4p ET"))
 
     def test_none_when_snapshot_is_stale(self):
         snapshot = self._snapshot()
-        self.assertIsNone(build_index_summary(snapshot, "2026-09-06", "2026-09-07"))
+        self.assertIsNone(build_index_summary(snapshot, "2026-09-06", "2026-09-07", "4p ET"))
 
     def test_quiet_day_names_no_companies(self):
         snapshot = self._snapshot(daily_pct=0.3, constituents=[
             {"company": "Chegg", "ticker": "CHGG", "day_change_percent": 2.0},
         ])
-        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07")
+        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
         self.assertIn("No constituent moved more than 10%", summary)
         self.assertNotIn("Chegg", summary)
 
@@ -157,7 +157,7 @@ class BuildIndexSummaryTests(unittest.TestCase):
             {"company": "IDP Education", "ticker": "IEL", "day_change_percent": 20.0},
             {"company": "Chegg", "ticker": "CHGG", "day_change_percent": 3.0},
         ])
-        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07")
+        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
         self.assertIn("IDP Education (IEL), +20.0%", summary)
         self.assertNotIn("Chegg", summary)
 
@@ -165,7 +165,7 @@ class BuildIndexSummaryTests(unittest.TestCase):
         snapshot = self._snapshot(daily_pct=1.5, constituents=[
             {"company": "Chegg", "ticker": "CHGG", "day_change_percent": 4.0},
         ])
-        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07")
+        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
         self.assertIn("shifted the total index by more than 1%", summary)
         self.assertNotIn("Chegg", summary)
 

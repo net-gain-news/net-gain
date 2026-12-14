@@ -169,6 +169,9 @@ class Net_Gain_CPT_Show {
 			// (…/edit?gid=0#gid=0, whatever a human copies from the address bar)
 			// or a bare sheet id; pipeline/edtech_index.py parses either.
 			'ng_index_sheet_url'          => array( 'type' => 'string', 'default' => '' ),
+			// The moment each weekday when the market snapshot is taken (markets trade almost around the clock).
+			'ng_index_snapshot_time'      => array( 'type' => 'string', 'default' => Net_Gain_Index_Schedule::DEFAULT_TIME, 'sanitize_callback' => array( 'Net_Gain_Index_Schedule', 'sanitize_time' ) ),
+			'ng_index_snapshot_timezone'  => array( 'type' => 'string', 'default' => Net_Gain_Index_Schedule::DEFAULT_ZONE, 'sanitize_callback' => array( 'Net_Gain_Index_Schedule', 'sanitize_zone' ) ),
 			// Fixed text appended verbatim (never rewritten or paraphrased by the
 			// AI) to the end of every generated youtube_description - a follow/
 			// visit-the-website footer the show owner edits directly, not

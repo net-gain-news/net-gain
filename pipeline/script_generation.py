@@ -12,6 +12,7 @@ actually wanted instead of the draft).
 
 import re
 
+from edtech_index import snapshot_label as show_snapshot_label
 from text_rules import K12_PROMPT_RULE
 
 
@@ -68,7 +69,7 @@ def _days_before(date_str, days):
     return (date(y, m, d) - timedelta(days=days)).isoformat()
 
 
-def build_system_prompt(guidelines_text, show_name):
+def build_system_prompt(guidelines_text, show_name, snapshot_label):
     return (
         f"You are the scriptwriter for \"{show_name}\", a daily audio newscast. "
         "This show's actual subject matter, tone, and format are defined entirely "
@@ -110,14 +111,14 @@ def build_system_prompt(guidelines_text, show_name):
         "- Stock markets now trade nearly around the clock. Never say that a market, "
         "an index or a share price \"closed\", and never refer to a \"market close\" "
         "or \"closing\" price. Report a move as the day's move (rose, fell, gained, "
-        "lost), and where a time is needed say \"as of 4p ET\".\n"
+        f"lost), and where a time is needed say \"as of {snapshot_label}\".\n"
         f"- {K12_PROMPT_RULE}\n"
         "- Output only the finished script text - no preamble, no notes to the "
         "editor, no commentary about your process."
     )
 
 
-def build_index_summary(index_snapshot, index_last_refresh_date, episode_date):
+def build_index_summary(index_snapshot, index_last_refresh_date, episode_date, snapshot_label):
     """
     Formats a show's index snapshot (edtech_index.py's own shape, as stored
     in ng_index_snapshot) as short plain prose - deliberately never a table
@@ -130,7 +131,7 @@ def build_index_summary(index_snapshot, index_last_refresh_date, episode_date):
     Returns None (section omitted entirely) if there's no snapshot, or its
     last-refresh date isn't episode_date - a snapshot from a prior day must
     never be handed to the model as if it were today's, given script
-    generation's target_time can run close to the daily 4p ET index refresh.
+    generation's target_time can run close to the show's daily market snapshot.
     """
     if not index_snapshot or index_last_refresh_date != episode_date:
         return None
@@ -170,7 +171,7 @@ def build_index_summary(index_snapshot, index_last_refresh_date, episode_date):
         )
 
     return (
-        f"As of 4p ET today the index stood at ${total:,.2f}, {direction} {abs(daily_pct):.1f}% "
+        f"As of {snapshot_label} today the index stood at ${total:,.2f}, {direction} {abs(daily_pct):.1f}% "
         f"on the day. {move_summary}"
     )
 
@@ -232,11 +233,12 @@ def generate_script_for_show(anthropic_generate, show, episode_date, recent_epis
         recent_episodes, show.get("lookback_days", 30), episode_date
     )
 
+    label = show_snapshot_label(show)
     index_summary = build_index_summary(
-        show.get("index_snapshot"), show.get("index_last_refresh_date"), episode_date
+        show.get("index_snapshot"), show.get("index_last_refresh_date"), episode_date, label
     )
 
-    system_prompt = build_system_prompt(guidelines_text, show["name"])
+    system_prompt = build_system_prompt(guidelines_text, show["name"], label)
     user_message = build_user_message(episode_date, recent_context, index_summary)
 
     # High effort, not the default "low" - explicit human-operator request

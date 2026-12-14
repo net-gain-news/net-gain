@@ -54,7 +54,7 @@ class PromptAndClientTests(unittest.TestCase):
         import metadata_generation
         import script_generation
 
-        for prompt in (script_generation.build_system_prompt("guidelines", "Show"),
+        for prompt in (script_generation.build_system_prompt("guidelines", "Show", "4p ET"),
                        metadata_generation.build_system_prompt("Show"),
                        card_text.build_system_prompt("Show")):
             self.assertIn("K-12 SPELLING", prompt)
