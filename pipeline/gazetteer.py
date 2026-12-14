@@ -9,6 +9,8 @@ second, cheap model call before they become tags.
 The home country (the United States) is never tagged: it would be on every episode and say nothing.
 """
 
+import re
+
 US_STATES = (
     "Alabama Alaska Arizona Arkansas California Colorado Connecticut Delaware Florida Georgia Hawaii Idaho Illinois "
     "Indiana Iowa Kansas Kentucky Louisiana Maine Maryland Massachusetts Michigan Minnesota Mississippi Missouri "
@@ -68,6 +70,32 @@ CANONICAL_NAMES = {
 # Never tagged: the home country says nothing, the sponsor must not get editorial pages on a sponsored show, and the show's
 # own name and index are not news subjects.
 NEVER_TAG = {"united-states", "usa", "us", "america", "edsby", "net-gain-edtech", "net-gain-edtech-index", "net-gain-news"}
+
+# News publications are never tags (operator, 2026-12-14): a tag page for another newsroom is not something this site wants,
+# even when the script names one as a source or as the host of an event. Slugs, without a leading "the". Not listed on
+# purpose: names that are also a company or something else here ("Tes", "AP").
+PUBLICATIONS = {
+    # education trades
+    "education-week", "edweek", "edweek-market-brief", "edsurge", "k-12-dive", "k12-dive", "higher-ed-dive", "74", "74-million",
+    "chalkbeat", "hechinger-report", "eschool-news", "journal", "campus-technology", "government-technology", "govtech",
+    "edtech-magazine", "edtech-innovation-hub", "edtech-insiders", "district-administration", "inside-higher-ed",
+    "chronicle-of-higher-education", "schools-week",
+    # technology and security
+    "techcrunch", "bleepingcomputer", "bleeping-computer", "record", "record-from-recorded-future-news", "databreaches-net",
+    "securityweek", "hacker-news", "404-media", "register", "verge", "wired", "ars-technica", "engadget", "zdnet", "information",
+    "sifted",
+    # general and business news
+    "new-york-times", "washington-post", "wall-street-journal", "usa-today", "los-angeles-times", "guardian", "bbc", "bbc-news",
+    "cnn", "cbc", "cbc-news", "npr", "abc-news", "nbc-news", "cbs-news", "fox-news", "associated-press", "reuters", "bloomberg",
+    "bloomberg-news", "financial-times", "cnbc", "business-insider", "forbes", "fortune", "axios", "politico", "semafor",
+    "economist", "telegraph", "independent", "times", "globe-and-mail", "toronto-star", "vancouver-sun",
+    "sacramento-business-journal",
+}
+
+
+def is_publication(slug):
+    """True for a news publication's tag slug ("the-74", "education-week")."""
+    return re.sub(r"^the-", "", slug or "") in PUBLICATIONS
 
 
 def places():

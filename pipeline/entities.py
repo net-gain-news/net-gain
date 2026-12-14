@@ -339,7 +339,7 @@ def flatten_and_verify(raw, script, known=None, dropped=None, news=None):
             if slug in gazetteer.CANONICAL_NAMES:
                 name = gazetteer.CANONICAL_NAMES[slug]
                 slug = slugify(name)
-            if slug in gazetteer.NEVER_TAG:
+            if slug in gazetteer.NEVER_TAG or gazetteer.is_publication(slug):
                 continue
             if kind == "topic":
                 if slug not in TOPIC_BY_SLUG:
@@ -537,7 +537,7 @@ def _new_name_tags(items, script, have, known, dropped=None, people=()):
         name, kind = known_by_key.get(name_key(name), (name, kind))    # one spelling and one kind per name across the archive
         name = gazetteer.CANONICAL_NAMES.get(slugify(name), name)
         slug = slugify(name)
-        if slug in gazetteer.NEVER_TAG or slug in NEVER_NAME or slug.startswith("edsby") or slug in TOPIC_BY_SLUG:
+        if slug in gazetteer.NEVER_TAG or gazetteer.is_publication(slug) or slug in NEVER_NAME or slug.startswith("edsby") or slug in TOPIC_BY_SLUG:
             continue
         key, written_key = name_key(name), name_key(written)
         if not slug or key in have or written_key in have:
@@ -610,7 +610,7 @@ def gazetteer_candidates(script, tags, known=None):
     candidates, seen = [], set()
     for spoken, canonical, kind, parent, level in scan_names(known):
         slug = slugify(canonical)
-        if slug in have or slug in seen or slug in gazetteer.NEVER_TAG:
+        if slug in have or slug in seen or slug in gazetteer.NEVER_TAG or gazetteer.is_publication(slug):
             continue
         pattern = re.compile(r"(?<![A-Za-z0-9])" + re.escape(spoken) + r"(?![A-Za-z0-9])")
         hit = next((s for s in sentences if pattern.search(s)), None)
