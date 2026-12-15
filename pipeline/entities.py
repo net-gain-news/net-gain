@@ -299,6 +299,16 @@ _AGENCY = re.compile(r"\b(state board|department|ministry|association|council|co
                      r"coalition|consortium|alliance|broadband|network|week)\b", re.I)
 
 
+_MUNICIPALITY = re.compile(r"^(?:the\s+)?(?:borough|city|town|village|township|municipality|county|parish)\s+of\s+(.+)$", re.I)
+
+
+def municipality_place(name):
+    """"Spotswood" for "Borough of Spotswood" (also City, Town, Village, Township, Municipality, County, Parish of ...), else None. A
+    municipality is the place itself, so it is one tag, named the way the place is, and never a second tag as an organization."""
+    match = _MUNICIPALITY.match(str(name or "").strip())
+    return match.group(1).strip() if match and match.group(1).strip() else None
+
+
 def normalized_kind(name, kind):
     """A school district or school board is a PLACE (it sits in a province or state and belongs to its page tree), however the model
     labelled it; agencies, colleges and associations that merely have "schools" in their name stay organizations."""
@@ -335,6 +345,9 @@ def flatten_and_verify(raw, script, known=None, dropped=None, news=None):
             if not name or not slug or kind not in KINDS or len(name) > MAX_NAME_CHARS:
                 drop(name, "malformed")
                 continue
+            place_name = municipality_place(name) if kind in ("company", "organization") else None
+            if place_name:
+                name, slug, kind = place_name, slugify(place_name), "place"
             kind = normalized_kind(name, kind)
             if slug in gazetteer.CANONICAL_NAMES:
                 name = gazetteer.CANONICAL_NAMES[slug]
@@ -532,7 +545,7 @@ def _new_name_tags(items, script, have, known, dropped=None, people=()):
         written = re.sub(r"\s+", " ", str(item.get("as_written") or "")).strip()
         if kind not in NAME_KINDS or not name or not written or len(name) > MAX_NAME_CHARS:
             continue
-        if normalized_kind(name, kind) == "place" or _SCHOOL_NAME.search(name):
+        if normalized_kind(name, kind) == "place" or _SCHOOL_NAME.search(name) or municipality_place(name):
             continue
         name, kind = known_by_key.get(name_key(name), (name, kind))    # one spelling and one kind per name across the archive
         name = gazetteer.CANONICAL_NAMES.get(slugify(name), name)
