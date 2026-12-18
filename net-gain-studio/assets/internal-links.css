@@ -93,3 +93,26 @@ button.ng-topic.is-on { border-color: var(--acl); color: var(--fg); background: 
 	.ng-timeline-date { padding-top: 0; }
 	.ng-tp .ng-tp-controls .ng-tp-q { max-width: none; }
 }
+
+/* Episode page body (includes/class-episode-body.php): the script as readable text, one section per story. */
+.ng-body { margin: 0 0 12px; }
+.ng-story { padding: 30px 0 26px; border-top: 1px solid var(--bd); }
+.ng-story h2 { font-weight: 700; font-size: 25px; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 14px; color: var(--fg); }
+.ng-story p { font-size: 17px; line-height: 1.75; color: var(--fg); margin: 0 0 1.1em; overflow-wrap: break-word; word-break: break-word; }
+.ng-story p:last-child { margin-bottom: 0; }
+.ng-story a { color: var(--acl); }
+.ng-story p.ng-src { margin: 18px 0 0; font-size: 14px; line-height: 1.4; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.ng-src-l { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mu); }
+.ng-src a { text-decoration: underline; text-underline-offset: 3px; word-break: break-all; }
+.ng-story.ng-note p { font-style: italic; }
+.ng-ep-topics.ng-ep-topics-end { margin: 28px 0 8px; }
+@media (max-width: 600px) { .ng-story h2 { font-size: 21px; } .ng-story { padding: 24px 0 20px; } }
+
+/* Share row: denim tiles with a cream glyph, one size for every button. */
+.ng-share { border-top: 1px solid var(--bd); padding: 22px 0 0; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; --sb: #2f5379; --sb-ink: #efe7da; }
+.ng-share-l { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mu); }
+.ng-share-links { display: flex; gap: 6px; flex-wrap: wrap; }
+.ng-sb { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; margin: 0; border: 1px solid var(--sb); background: var(--sb); color: var(--sb-ink); cursor: pointer; text-decoration: none; line-height: 0; border-radius: 0; }
+.ng-sb svg { display: block; width: 13px; height: 13px; }
+.ng-sb:hover, .ng-sb:focus-visible { background: #22293a; border-color: #22293a; color: var(--sb-ink); }
+.ng-sb:focus-visible { outline: 2px solid var(--acl); outline-offset: 2px; }

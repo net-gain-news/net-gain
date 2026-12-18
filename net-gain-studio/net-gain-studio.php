@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Net Gain Studio
  * Description:       Multi-tenant vertical newscast studio: data model and REST API for Verticals, Shows, Talent, and Episodes.
- * Version:           0.9.58
+ * Version:           0.9.59
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Net Gain
@@ -27,7 +27,7 @@ if ( ! isset( $_SERVER['HTTP_AUTHORIZATION'] ) && isset( $_SERVER['REDIRECT_HTTP
 	$_SERVER['HTTP_AUTHORIZATION'] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
 }
 
-define( 'NET_GAIN_VERSION', '0.9.58' );
+define( 'NET_GAIN_VERSION', '0.9.59' );
 define( 'NET_GAIN_PLUGIN_FILE', __FILE__ );
 define( 'NET_GAIN_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -69,6 +69,8 @@ require_once NET_GAIN_PLUGIN_DIR . 'includes/class-news-sitemap.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-latest-redirect.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-entities.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-internal-links.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/class-share.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/class-episode-body.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-topic-pages.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-listen-page.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-signup-handoff.php';
