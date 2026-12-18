@@ -7,6 +7,9 @@
 
 define( 'ABSPATH', '/x/' );
 define( 'DAY_IN_SECONDS', 86400 );      // WordPress's own constant
+function get_terms( $args ) { return array( 'edtech' ); }
+function home_url( $path = '' ) { return 'https://x.test' . $path; }
+function untrailingslashit( $s ) { return rtrim( $s, '/\\' ); }
 function mysql2date( $format, $date ) { return date( $format, strtotime( $date ) ); }   // stand-in for WordPress's own
 require __DIR__ . '/../includes/class-entities.php';
 require __DIR__ . '/../includes/class-topic-pages.php';
@@ -98,6 +101,8 @@ check( 'one newscast is singular', false !== strpos( Net_Gain_Topic_Pages::topic
 check( 'pick_fit takes the closest when none fit', 'abcdefgh' === Net_Gain_Topic_Pages::pick_fit( array( 'a', 'abcdefgh' ), 10, 12 ) );
 check( 'single topic pages are kept out of search, however many newscasts they have', Net_Gain_Topic_Pages::is_noindex( array( 'count' => 40 ) ) );
 check( 'no topic page is added to the sitemap', array( 'x' ) === Net_Gain_Topic_Pages::sitemap_entries( array( 'x' ), 'page' ) );
+check( 'the topics list page is taken out of the page sitemap', array( array( 'loc' => 'https://x.test/about/' ) ) === Net_Gain_Topic_Pages::sitemap_entries( array( array( 'loc' => 'https://x.test/edtech/topics/' ), array( 'loc' => 'https://x.test/about/' ) ), 'page' ) );
+check( 'the topics list page is kept out of search', false === Net_Gain_Topic_Pages::INDEX_TOPICS_LIST );
 $it = Net_Gain_Topic_Pages::index_title( 'Net Gain Edtech' );
 $id = Net_Gain_Topic_Pages::index_description( 'Net Gain Edtech', 12, 42 );
 check( 'index title/description fit', mb_strlen( $it ) >= 44 && mb_strlen( $it ) <= 62 && mb_strlen( $id ) >= 121 && mb_strlen( $id ) <= 160 );

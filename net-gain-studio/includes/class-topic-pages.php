@@ -10,9 +10,9 @@
  * (templates/topics.php) draws them. A topic gets a linked page only once it has MIN_TOPIC_EPISODES newscasts; with fewer
  * the address still works for anyone who has it, and nothing links to it.
  *
- * Indexing (2026-12-17): single topic pages are for readers only - noindex, follow, and left out of the sitemap, so that
- * search engines spend their attention on the newscasts. The topics list page stays indexable. INDEX_TOPIC_PAGES turns
- * them back on (thin ones would still be noindex).
+ * Indexing (2026-12-17): the topic pages are for readers only - noindex, follow, and left out of the sitemap, so that
+ * search engines spend their attention on the newscasts. That covers the single topic pages (INDEX_TOPIC_PAGES turns them
+ * back on; thin ones would still be noindex) and the topics list page (INDEX_TOPICS_LIST).
  *
  * Search-engine side: title, description, canonical, share tags, schema and sitemap entries are supplied here because AIOSEO
  * only knows the one "topics" page.
@@ -29,6 +29,7 @@ class Net_Gain_Topic_Pages {
 	const REWRITE_FLAG = 'ng_topics_rewrite_v1';
 
 	const INDEX_TOPIC_PAGES = false;
+	const INDEX_TOPICS_LIST = false;
 
 	public static function register() {
 		add_action( 'init', array( __CLASS__, 'add_rewrite' ) );
@@ -120,7 +121,13 @@ class Net_Gain_Topic_Pages {
 	const RENAMED = array( 'ransomware-attacks-on-schools' => 'cyberattacks' );
 
 	public static function check_topic() {
-		if ( ! self::is_topics_page() || '' === self::topic_slug() ) {
+		if ( ! self::is_topics_page() ) {
+			return;
+		}
+		if ( '' === self::topic_slug() ) {
+			if ( ! self::INDEX_TOPICS_LIST ) {
+				header( 'X-Robots-Tag: noindex, follow' );
+			}
 			return;
 		}
 		if ( isset( self::RENAMED[ self::topic_slug() ] ) ) {
@@ -280,7 +287,7 @@ class Net_Gain_Topic_Pages {
 				'title'       => self::index_title( $show_name ),
 				'description' => self::index_description( $show_name, count( Net_Gain_Entities::page_topics( $show ) ), count( array_filter( Net_Gain_Entities::index(), static function ( $e ) use ( $show ) { return $e['show'] === $show; } ) ) ),
 				'canonical'   => Net_Gain_Entities::topics_index_url( $show ),
-				'noindex'     => false,
+				'noindex'     => ! self::INDEX_TOPICS_LIST,
 			);
 		}
 		$cache[ $key ] = $seo;
@@ -399,9 +406,21 @@ class Net_Gain_Topic_Pages {
 		return $graph;
 	}
 
-	/** Adds every indexable single topic page to the page sitemap (none while INDEX_TOPIC_PAGES is off). */
+	/** Adds every indexable single topic page to the page sitemap (none while INDEX_TOPIC_PAGES is off) and takes the list page out while INDEX_TOPICS_LIST is off. */
 	public static function sitemap_entries( $entries, $post_type = '' ) {
-		if ( ! self::INDEX_TOPIC_PAGES || 'page' !== $post_type || ! is_array( $entries ) ) {
+		if ( 'page' !== $post_type || ! is_array( $entries ) ) {
+			return $entries;
+		}
+		if ( ! self::INDEX_TOPICS_LIST ) {
+			$lists = array();
+			foreach ( get_terms( array( 'taxonomy' => 'series', 'hide_empty' => false, 'fields' => 'slugs' ) ) as $show ) {
+				$lists[] = untrailingslashit( Net_Gain_Entities::topics_index_url( $show ) );
+			}
+			$entries = array_values( array_filter( $entries, static function ( $e ) use ( $lists ) {
+				return ! isset( $e['loc'] ) || ! in_array( untrailingslashit( $e['loc'] ), $lists, true );
+			} ) );
+		}
+		if ( ! self::INDEX_TOPIC_PAGES ) {
 			return $entries;
 		}
 		foreach ( get_terms( array( 'taxonomy' => 'series', 'hide_empty' => true, 'fields' => 'slugs' ) ) as $show ) {

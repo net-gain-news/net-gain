@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Net Gain Studio
  * Description:       Multi-tenant vertical newscast studio: data model and REST API for Verticals, Shows, Talent, and Episodes.
- * Version:           0.9.56
+ * Version:           0.9.57
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Net Gain
@@ -27,7 +27,7 @@ if ( ! isset( $_SERVER['HTTP_AUTHORIZATION'] ) && isset( $_SERVER['REDIRECT_HTTP
 	$_SERVER['HTTP_AUTHORIZATION'] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
 }
 
-define( 'NET_GAIN_VERSION', '0.9.56' );
+define( 'NET_GAIN_VERSION', '0.9.57' );
 define( 'NET_GAIN_PLUGIN_FILE', __FILE__ );
 define( 'NET_GAIN_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -99,6 +99,19 @@ add_filter(
 	},
 	5
 );
+
+// The Seriously Simple Podcasting plugin adds its own player, embed box and a direct link to the audio file to every episode's
+// text; the theme hid it with CSS, but it was still in the page. Turn that placement off on the public site (the setting
+// in the admin is left as it is).
+foreach ( array( 'option_ss_podcasting_player_locations', 'default_option_ss_podcasting_player_locations' ) as $ng_ssp_hook ) {
+	add_filter(
+		$ng_ssp_hook,
+		function ( $locations ) {
+			return is_admin() ? $locations : array();
+		}
+	);
+}
+unset( $ng_ssp_hook );
 
 register_activation_hook( __FILE__, array( 'Net_Gain_Activator', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'Net_Gain_Deactivator', 'deactivate' ) );
