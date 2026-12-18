@@ -80,7 +80,7 @@ class Net_Gain_Internal_Links {
 		}
 
 		$html  = '<section class="ng-related" aria-labelledby="ng-related-h">';
-		$html .= '<h2 id="ng-related-h" class="arch ng-related-h">' . esc_html( $has_shared ? 'Related newscasts' : 'More newscasts' ) . '</h2>';
+		$html .= '<h2 id="ng-related-h" class="arch ng-related-h">' . esc_html( $has_shared ? 'Related Newscasts' : 'More Newscasts' ) . '</h2>';
 
 		$html .= '<div class="ng-related-grid">';
 		foreach ( $related as $row ) {
