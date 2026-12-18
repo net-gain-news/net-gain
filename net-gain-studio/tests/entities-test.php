@@ -96,6 +96,8 @@ foreach ( array( 'PowerSchool', 'Frontline Education', 'Texas', 'Ransomware atta
 check( 'titles use plain hyphens and never say K-12 twice', false === strpos( Net_Gain_Topic_Pages::topic_title( "K\xE2\x80\x9112 AI policy" ), "\xE2\x80\x91" ) && 1 === substr_count( Net_Gain_Topic_Pages::topic_title( "K\xE2\x80\x9112 AI policy" ), 'K-12' ) );
 check( 'one newscast is singular', false !== strpos( Net_Gain_Topic_Pages::topic_description( 'Omnilert', 1, '2026-11-18', 'Net Gain Edtech' ), '1 newscast from' ) );
 check( 'pick_fit takes the closest when none fit', 'abcdefgh' === Net_Gain_Topic_Pages::pick_fit( array( 'a', 'abcdefgh' ), 10, 12 ) );
+check( 'single topic pages are kept out of search, however many newscasts they have', Net_Gain_Topic_Pages::is_noindex( array( 'count' => 40 ) ) );
+check( 'no topic page is added to the sitemap', array( 'x' ) === Net_Gain_Topic_Pages::sitemap_entries( array( 'x' ), 'page' ) );
 $it = Net_Gain_Topic_Pages::index_title( 'Net Gain Edtech' );
 $id = Net_Gain_Topic_Pages::index_description( 'Net Gain Edtech', 12, 42 );
 check( 'index title/description fit', mb_strlen( $it ) >= 44 && mb_strlen( $it ) <= 62 && mb_strlen( $id ) >= 121 && mb_strlen( $id ) <= 160 );

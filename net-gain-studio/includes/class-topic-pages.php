@@ -7,8 +7,12 @@
  *
  * The pages are virtual: an ordinary WordPress page called "topics" under the show's page (so the theme's header, footer and
  * show colours work unchanged) plus a rewrite rule that adds the topic slug as a query var. The plugin's own template
- * (templates/topics.php) draws them. A topic gets an indexable page only once it has MIN_TOPIC_EPISODES newscasts; with fewer
- * the address still works for anyone who has it but is noindex, and nothing links to it.
+ * (templates/topics.php) draws them. A topic gets a linked page only once it has MIN_TOPIC_EPISODES newscasts; with fewer
+ * the address still works for anyone who has it, and nothing links to it.
+ *
+ * Indexing (2026-12-17): single topic pages are for readers only - noindex, follow, and left out of the sitemap, so that
+ * search engines spend their attention on the newscasts. The topics list page stays indexable. INDEX_TOPIC_PAGES turns
+ * them back on (thin ones would still be noindex).
  *
  * Search-engine side: title, description, canonical, share tags, schema and sitemap entries are supplied here because AIOSEO
  * only knows the one "topics" page.
@@ -23,6 +27,8 @@ class Net_Gain_Topic_Pages {
 	const QUERY_VAR    = 'ng_topic';
 	const PAGE_SLUG    = 'topics';
 	const REWRITE_FLAG = 'ng_topics_rewrite_v1';
+
+	const INDEX_TOPIC_PAGES = false;
 
 	public static function register() {
 		add_action( 'init', array( __CLASS__, 'add_rewrite' ) );
@@ -128,7 +134,7 @@ class Net_Gain_Topic_Pages {
 			nocache_headers();
 			return;
 		}
-		if ( self::is_thin( self::current_topic() ) ) {
+		if ( self::is_noindex( self::current_topic() ) ) {
 			header( 'X-Robots-Tag: noindex, follow' );
 		}
 	}
@@ -145,6 +151,11 @@ class Net_Gain_Topic_Pages {
 
 	public static function is_thin( $topic ) {
 		return $topic['count'] < Net_Gain_Entities::MIN_TOPIC_EPISODES;
+	}
+
+	/** True when this single topic's page is to be kept out of search. */
+	public static function is_noindex( $topic ) {
+		return ! self::INDEX_TOPIC_PAGES || self::is_thin( $topic );
 	}
 
 	/* ------------------------------------------------------------------ wording (pure: unit-tested) */
@@ -262,14 +273,14 @@ class Net_Gain_Topic_Pages {
 				'title'       => self::topic_title( $topic['name'] ),
 				'description' => self::topic_description( $topic['name'], $topic['count'], $topic['first'], $show_name ),
 				'canonical'   => Net_Gain_Entities::topic_url( $show, $topic['slug'] ),
-				'thin'        => self::is_thin( $topic ),
+				'noindex'     => self::is_noindex( $topic ),
 			);
 		} else {
 			$seo = array(
 				'title'       => self::index_title( $show_name ),
 				'description' => self::index_description( $show_name, count( Net_Gain_Entities::page_topics( $show ) ), count( array_filter( Net_Gain_Entities::index(), static function ( $e ) use ( $show ) { return $e['show'] === $show; } ) ) ),
 				'canonical'   => Net_Gain_Entities::topics_index_url( $show ),
-				'thin'        => false,
+				'noindex'     => false,
 			);
 		}
 		$cache[ $key ] = $seo;
@@ -314,7 +325,7 @@ class Net_Gain_Topic_Pages {
 
 	public static function aioseo_robots( $attributes ) {
 		$seo = self::seo();
-		if ( $seo && $seo['thin'] ) {
+		if ( $seo && $seo['noindex'] ) {
 			$attributes['noindex'] = 'noindex';
 			unset( $attributes['index'] );
 		}
@@ -323,7 +334,7 @@ class Net_Gain_Topic_Pages {
 
 	public static function robots( $robots ) {
 		$seo = self::seo();
-		if ( $seo && $seo['thin'] ) {
+		if ( $seo && $seo['noindex'] ) {
 			$robots['noindex'] = true;
 			unset( $robots['index'] );
 		}
@@ -388,9 +399,9 @@ class Net_Gain_Topic_Pages {
 		return $graph;
 	}
 
-	/** The page sitemap gets the index page's neighbours: every topic that has an indexable page of its own. */
+	/** Adds every indexable single topic page to the page sitemap (none while INDEX_TOPIC_PAGES is off). */
 	public static function sitemap_entries( $entries, $post_type = '' ) {
-		if ( 'page' !== $post_type || ! is_array( $entries ) ) {
+		if ( ! self::INDEX_TOPIC_PAGES || 'page' !== $post_type || ! is_array( $entries ) ) {
 			return $entries;
 		}
 		foreach ( get_terms( array( 'taxonomy' => 'series', 'hide_empty' => true, 'fields' => 'slugs' ) ) as $show ) {
