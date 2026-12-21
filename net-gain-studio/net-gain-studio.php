@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Net Gain Studio
  * Description:       Multi-tenant vertical newscast studio: data model and REST API for Verticals, Shows, Talent, and Episodes.
- * Version:           0.9.59
+ * Version:           0.9.60
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Net Gain
@@ -27,7 +27,7 @@ if ( ! isset( $_SERVER['HTTP_AUTHORIZATION'] ) && isset( $_SERVER['REDIRECT_HTTP
 	$_SERVER['HTTP_AUTHORIZATION'] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
 }
 
-define( 'NET_GAIN_VERSION', '0.9.59' );
+define( 'NET_GAIN_VERSION', '0.9.60' );
 define( 'NET_GAIN_PLUGIN_FILE', __FILE__ );
 define( 'NET_GAIN_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -38,6 +38,7 @@ require_once NET_GAIN_PLUGIN_DIR . 'includes/class-index-schedule.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-kit-settings.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-linkedin-settings.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-roles.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/class-login-renewal.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-talent-assignments.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-secrets.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-cpt-vertical.php';
@@ -168,4 +169,5 @@ Net_Gain_Listen_Page::register();
 Net_Gain_Signup_Handoff::register();
 Net_Gain_Email_Feed::register();
 Net_Gain_Public_Surface::register();
+Net_Gain_Login_Renewal::register();
 Net_Gain_Shortcodes::register();
