@@ -47,6 +47,7 @@ import linkedin_copy
 import linkedin_post
 import linkedin_token
 import photo_library
+import script_hold
 import youtube_client as yt
 from anthropic_client import generate as anthropic_generate
 from audio_conversion import convert_to_captivate_bitrate
@@ -2216,6 +2217,32 @@ def housekeeping_due(now=None):
     return (now or datetime.now()).minute % HOUSEKEEPING_EVERY_MINUTES == 0
 
 
+def _hold_script(episode_id, draft, forced_ids):
+    """Keeps a freshly written draft before anything is sent to the site. False if it could not be kept."""
+    try:
+        script_hold.hold(episode_id, draft, forced_ids)
+        return True
+    except OSError:
+        logger.warning("Could not keep a local copy of the script for episode %s.", episode_id, exc_info=True)
+        return False
+
+
+def _alert_script_not_recorded(config, show_name, episode_id, exc):
+    """One email per episode: the script is safe, but the site does not show it yet."""
+    key = f"script-not-recorded:{episode_id}"
+    if alert_memory.already_sent(key):
+        return
+    notify_failure(
+        config, show_name, "script_generated",
+        "The script is written but the site has not recorded it yet. A later pass records it; no second script is "
+        f"written. Last error: {exc}",
+    )
+    try:
+        alert_memory.mark_sent(key)
+    except OSError:
+        logger.warning("Could not remember the alert for episode %s.", episode_id, exc_info=True)
+
+
 def process_script_generation(wp, client, config, show):
     # Read in the show's script-generation zone: the zone the target time, the recording days and the episode date are all
     # anchored to (the plugin's "Script generation time" setting).
@@ -2235,34 +2262,45 @@ def process_script_generation(wp, client, config, show):
     # A pending action's force=True (set only by an explicit "Regenerate" click on
     # an already-completed step, Section 8.2) is the one thing allowed to bypass
     # the ordinary idempotent skip - see Phase 4's plan for why this is needed.
-    forced = any(action.get("force") for action in pending_actions)
+    forced_ids = [action["id"] for action in pending_actions if action.get("force")]
+    forced = bool(forced_ids)
 
     if current_status in ("done", "degraded") and not forced:
         for action in pending_actions:
             wp.update_action(show["id"], action["id"], "done")
+        script_hold.release(episode["id"])
         logger.info("Script already generated for %s on %s - skipping.", show["name"], episode_date)
         return
 
-    wp.update_step(episode["id"], "script_generated", "in_progress")
+    # A script an earlier pass wrote but could not record on the site is recorded now, never written again.
+    draft = script_hold.held(episode["id"], forced_ids)
+    written = draft is not None
+
+    if not written:
+        wp.update_step(episode["id"], "script_generated", "in_progress")
 
     try:
-        show_details = wp.get_show(show["id"])
-        show_meta = show_details.get("meta", {})
-        show_for_generation = dict(
-            show,
-            guidelines_page_id=show_meta.get("ng_guidelines_page_id", 0),
-            guidelines_html=show_details.get("ng_guidelines_html", ""),
-            index_snapshot=show_meta.get("ng_index_snapshot") or {},
-            index_last_refresh_date=show_meta.get("ng_index_last_refresh_date", ""),
-        )
+        if written:
+            logger.info("The script for %s (%s) is already written; recording it on the site.", show["name"], episode_date)
+        else:
+            show_details = wp.get_show(show["id"])
+            show_meta = show_details.get("meta", {})
+            show_for_generation = dict(
+                show,
+                guidelines_page_id=show_meta.get("ng_guidelines_page_id", 0),
+                guidelines_html=show_details.get("ng_guidelines_html", ""),
+                index_snapshot=show_meta.get("ng_index_snapshot") or {},
+                index_last_refresh_date=show_meta.get("ng_index_last_refresh_date", ""),
+            )
 
-        recent_episodes = wp.list_episodes_for_show(show["id"])
-        draft = generate_script_for_show(
-            lambda **kwargs: anthropic_generate(client, **kwargs),
-            show_for_generation,
-            episode_date,
-            recent_episodes,
-        )
+            recent_episodes = wp.list_episodes_for_show(show["id"])
+            draft = generate_script_for_show(
+                lambda **kwargs: anthropic_generate(client, **kwargs),
+                show_for_generation,
+                episode_date,
+                recent_episodes,
+            )
+            written = _hold_script(episode["id"], draft, forced_ids)
         wp.update_episode_meta(episode["id"], {"ng_script_draft": draft})
         word_count = len(draft.split())
         if word_count < MIN_SCRIPT_WORDS:
@@ -2288,7 +2326,13 @@ def process_script_generation(wp, client, config, show):
             logger.info("Generated script for %s (%s).", show["name"], episode_date)
         for action in pending_actions:
             wp.update_action(show["id"], action["id"], "done")
+        script_hold.release(episode["id"])
     except Exception as exc:
+        if written:
+            # Nothing is marked failed and any request stays pending, so the next pass records the script.
+            logger.exception("The script for %s (%s) is written but not recorded yet.", show["name"], episode_date)
+            _alert_script_not_recorded(config, show["name"], episode["id"], exc)
+            return
         logger.exception("Script generation failed for %s (%s)", show["name"], episode_date)
         wp.update_step(episode["id"], "script_generated", "failed", note=str(exc)[:500])
         for action in pending_actions:
