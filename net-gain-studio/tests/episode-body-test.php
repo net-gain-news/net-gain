@@ -82,6 +82,19 @@ check( 'no sign-off means no parse', null === Net_Gain_Episode_Body::parse( $tea
 $old = str_replace( 'Making news today:', 'Today:', $content );
 check( '"Today:" works as the summary marker', 0 === strpos( Net_Gain_Episode_Body::parse( $old, $links )['summary'], 'An activist' ) );
 
+// a holiday greeting, a markets segment of two paragraphs, and a farewell after the sign-off
+$holiday = str_replace( "Here's the latest from", 'Merry Christmas from', $teaser ) . $chegg . $pinel . $ransom
+	. '<p>The markets were difficult for edtech today. Our Net Gain Edtech Index fell.</p>'
+	. '<p>Because the Net Gain Edtech Index is our barometer, here is the year in review.</p>'
+	. $watch . $signoff . '<p>We will resume on January 4th.</p>';
+$rh = Net_Gain_Episode_Body::parse( $holiday, $links );
+check( 'a holiday greeting still parses', is_array( $rh ) && 3 === count( $rh['stories'] ) );
+$hh = $rh ? Net_Gain_Episode_Body::render( $rh ) : '';
+check( 'both markets paragraphs sit under the one markets heading', 1 === substr_count( $hh, 'Edtech Market Movement Today' ) && false !== strpos( $hh, 'fell.</p><p>Because' ) );
+check( 'the farewell after the sign-off is kept', false !== strpos( $hh, 'resume on January 4th' ) );
+$member = '<p>G8 Education saw its shares fall. It is a member of the Net Gain Edtech Index.</p>';
+check( 'an unlinked story that only mentions the Index is not taken for markets', null === Net_Gain_Episode_Body::parse( $teaser . $chegg . $pinel . $ransom . $member . $markets . $watch . $signoff, $links ) );
+
 // share row
 $tags = array( array( 'name' => 'Cyberattacks' ), array( 'name' => 'Florida' ), array( 'name' => 'Chegg' ), array( 'name' => 'Nikos Capital' ) );
 check( 'the company named in the story beats an issue tag that is never named in it', 'Chegg' === Net_Gain_Share::extra_hashtag( $tags, $content ) );

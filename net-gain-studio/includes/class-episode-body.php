@@ -177,7 +177,8 @@ class Net_Gain_Episode_Body {
 			return trim( html_entity_decode( strip_tags( $p ), ENT_QUOTES, 'UTF-8' ) );
 		};
 
-		if ( ! preg_match( '/^(?:Here.s the latest|Welcome)/iu', $text( $paras[0] ) ) ) {
+		// The greeting changes on holidays ("Merry Christmas from Net Gain ..."), so the story list's lead-in is enough on its own.
+		if ( ! preg_match( '/^(?:Here.s the latest|Welcome)|Making news today\s*:/iu', $text( $paras[0] ) ) ) {
 			return null;
 		}
 		$summary = null;
@@ -208,6 +209,15 @@ class Net_Gain_Episode_Body {
 			$markets = $paras[ $end ];
 			$end--;
 		}
+		$groups = self::group_links( $links );
+		// The markets segment can run to more than one paragraph (a year in review before a break). An earlier paragraph joins it
+		// only when there are more paragraphs than linked stories and its opening sentence is itself about the markets or the Index.
+		while ( null !== $markets && $end > 1 && $end > count( $groups )
+			&& preg_match( '/^[^.!?]*(?:\bmarkets?\b|Net Gain Edtech Index)/iu', $text( $paras[ $end ] ) )
+			&& false !== stripos( $text( $paras[ $end ] ), 'Net Gain Edtech Index' ) ) {
+			$markets = $paras[ $end ] . '</p><p>' . $markets;
+			$end--;
+		}
 		$story_paras = array_slice( $paras, 1, $end );
 		if ( ! $story_paras ) {
 			return null;
@@ -216,7 +226,6 @@ class Net_Gain_Episode_Body {
 		// Match captions to paragraphs. One caption per story is the usual case and the pipeline keeps the order, so equal counts
 		// pair up by position. Otherwise (a story with no link, one paragraph with two sources, a source for the markets or
 		// "what to watch" paragraph) the words each caption shares with each paragraph decide, still in order.
-		$groups  = self::group_links( $links );
 		$n       = count( $story_paras );
 		$extras  = array();
 		if ( null !== $markets ) {
