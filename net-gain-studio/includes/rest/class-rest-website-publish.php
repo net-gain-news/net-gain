@@ -44,9 +44,7 @@ class Net_Gain_REST_Website_Publish {
 		}
 
 		try {
-			$term_id        = $this->ensure_series_term( $show->post_name, $show->post_title );
-			$parent_page_id = $this->ensure_shows_parent_page();
-			$this->ensure_show_hub_page( (int) $show->ID, $show->post_name, $show->post_title, $parent_page_id );
+			$term_id = $this->ensure_series_term( $show->post_name, $show->post_title );
 			$post_id = $this->create_or_update_episode_post( $episode_id, $episode, $term_id );
 		} catch ( Exception $e ) {
 			return new WP_Error( 'ng_website_publish_failed', $e->getMessage(), array( 'status' => 500 ) );
@@ -72,49 +70,6 @@ class Net_Gain_REST_Website_Publish {
 			throw new Exception( 'Could not create the series term: ' . $result->get_error_message() );
 		}
 		return $result['term_id'];
-	}
-
-	private function ensure_shows_parent_page() {
-		$existing = get_page_by_path( 'shows' );
-		if ( $existing ) {
-			return $existing->ID;
-		}
-		$page_id = wp_insert_post(
-			array(
-				'post_type'    => 'page',
-				'post_status'  => 'publish',
-				'post_title'   => 'Our Shows',
-				'post_name'    => 'shows',
-				'post_content' => '[net_gain_shows_hub]',
-			),
-			true
-		);
-		if ( is_wp_error( $page_id ) ) {
-			throw new Exception( 'Could not create the Shows hub page: ' . $page_id->get_error_message() );
-		}
-		return $page_id;
-	}
-
-	private function ensure_show_hub_page( $show_id, $show_slug, $show_name, $parent_id ) {
-		$existing = get_page_by_path( "shows/{$show_slug}" );
-		if ( $existing ) {
-			return $existing->ID;
-		}
-		$page_id = wp_insert_post(
-			array(
-				'post_type'    => 'page',
-				'post_status'  => 'publish',
-				'post_parent'  => $parent_id,
-				'post_title'   => $show_name,
-				'post_name'    => $show_slug,
-				'post_content' => '[net_gain_show_episodes show_id="' . $show_id . '"]',
-			),
-			true
-		);
-		if ( is_wp_error( $page_id ) ) {
-			throw new Exception( 'Could not create the show hub page: ' . $page_id->get_error_message() );
-		}
-		return $page_id;
 	}
 
 	private function create_or_update_episode_post( $episode_id, $episode, $term_id ) {

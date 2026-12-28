@@ -9,9 +9,7 @@
  *
  * URL structure (revised 2026-09-18, see SPEC.md §6.2): each show lives at a
  * bare top-level slug - /edtech/, /edtech/{episode-slug}/ - not nested under
- * /shows/. The /shows/ path is reserved for the separate cross-show hub page
- * (SPEC.md §6.2's "all our shows" internal-linking page), which is an
- * ordinary WordPress Page, not something this class touches.
+ * /shows/. SPEC.md §6.2's cross-show "all our shows" page is the home page.
  *
  * The episode-matching pattern is restricted to registered show slugs
  * (queried from `ng_show`) rather than an unqualified `([^/]+)/([^/]+)/?$` -

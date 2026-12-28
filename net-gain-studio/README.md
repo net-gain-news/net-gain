@@ -27,7 +27,6 @@ Phases 1–7 of the Net Gain multi-tenant newscast studio build — see `../SPEC
 - `class-website-rewrite.php`: a custom `post_type_link` filter + `add_rewrite_rule()` that actually produces `/shows/{show-slug}/{episode-slug}/`, since Seriously Simple Podcasting doesn't do that nesting on its own.
 - `class-aioseo-integration.php`: real AIOSEO hooks (`aioseo_description` filter, and `aioseo_save_post` — which the spec calls an "action" but AIOSEO's own docs call a filter). No `aioseo_title` filter exists (confirmed against AIOSEO's full documented hook list), so the SEO title goes through `aioseo_save_post`'s internal `Post` model instead — its exact property names are undocumented ("subject to change" per AIOSEO itself), so this needs live confirmation; see `PHASE_6_HANDOFF.md`.
 - `class-schema-output.php`: hand-rolled `PodcastEpisode` JSON-LD via `wp_head`, per the spec's own instruction not to assume AIOSEO supports this schema type (confirmed it doesn't).
-- `includes/shortcodes/class-shortcodes.php`: `[net_gain_shows_hub]` (the cross-show "all our shows" page) and `[net_gain_show_episodes]` (a single show's episode list) — both auto-placed on lazily-created hub pages (`/shows/` and `/shows/{slug}/`).
 - `ng_service` gained `edit_posts`/`edit_pages`/`publish_posts`/`publish_pages`/`manage_categories` — needed because this phase creates real WordPress Posts, Pages, and taxonomy terms, none of which were covered by the plugin's own `ng_show`/`ng_episode` capability types.
 
 **Phase 7 — Operations dashboard:**
