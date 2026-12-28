@@ -39,6 +39,8 @@ class Net_Gain_REST_Tick_Context {
 			)
 		);
 
+		Net_Gain_Announcement::expire_if_due();    // before site_changed_at is read below, so this pass clears the page copies
+
 		$result = array();
 		foreach ( $shows as $show ) {
 			$result[] = array(
