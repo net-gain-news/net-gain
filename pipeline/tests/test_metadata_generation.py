@@ -9,7 +9,6 @@ from metadata_generation import (
     AUDIT_SCHEMA,
     MAX_METADATA_ATTEMPTS,
     RESPONSE_SCHEMA,
-    StoryOrderError,
     TITLE_MAX_CHARS,
     build_system_prompt,
     find_order_violations,
@@ -272,12 +271,12 @@ class StoryOrderGuardTests(unittest.TestCase):
         self.assertIn("1. South Carolina cyberattack; 2. Oklahoma AI detectors; 3. Nelnet buys Entab", log["meta"][1])
         self.assertIn("captivate_title", log["meta"][1])
 
-    def test_it_fails_loudly_when_no_attempt_keeps_the_order(self):
+    def test_a_plain_headline_from_the_script_goes_out_when_no_attempt_keeps_the_order(self):
         fake, log = route([self.META], [audit_with(youtube_title=[3, 1])])
-        with self.assertRaises(StoryOrderError) as ctx:
-            generate_metadata_for_episode(fake, "Net Gain Edtech", "2026-10-06", "script")
+        result = generate_metadata_for_episode(fake, "Net Gain Edtech", "2026-10-06", "script")
         self.assertEqual(len(log["meta"]), MAX_METADATA_ATTEMPTS)
-        self.assertIn("youtube_title", str(ctx.exception))
+        self.assertIn("youtube_title", result["fallback_reason"])
+        self.assertNotEqual(result["captivate_title"], self.META["captivate_title"])
 
     def test_an_unreadable_audit_counts_as_a_failure_not_a_pass(self):
         calls = {"meta": 0}
@@ -288,8 +287,8 @@ class StoryOrderGuardTests(unittest.TestCase):
             calls["meta"] += 1
             return json.dumps(self.META)
 
-        with self.assertRaises(StoryOrderError):
-            generate_metadata_for_episode(fake, "Net Gain Edtech", "2026-10-06", "script")
+        result = generate_metadata_for_episode(fake, "Net Gain Edtech", "2026-10-06", "script")
+        self.assertIn("fallback_reason", result)
         self.assertEqual(calls["meta"], MAX_METADATA_ATTEMPTS)
 
     def test_the_shortest_title_fallback_never_borrows_from_a_wrongly_ordered_attempt(self):

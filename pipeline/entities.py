@@ -828,6 +828,8 @@ def ensure_entities(wp, anthropic_generate, show, episode_id, force=False):
     try:
         episode = wp.get_episode(episode_id)
         meta = episode.get("meta", {}) or {}
+        if "tags" in (meta.get("ng_edited_fields") or []):    # an editor's tags stay as they left them
+            return meta.get("ng_entities") or []
         if meta.get("ng_entities") and not force:
             return meta["ng_entities"]
         if not meta.get("ng_script_final"):

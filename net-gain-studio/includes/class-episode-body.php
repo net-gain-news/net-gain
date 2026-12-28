@@ -354,6 +354,11 @@ class Net_Gain_Episode_Body {
 
 /** Theme helpers. */
 function net_gain_episode_body( $podcast_id ) {
+	// Stored fields first (class-episode-content.php); the caption matching below only serves a page that has none.
+	$stored = Net_Gain_Episode_Content::get( (int) get_post_meta( $podcast_id, '_ng_source_episode_id', true ) );
+	if ( Net_Gain_Episode_Content::has_body( $stored ) ) {
+		return array( 'summary' => $stored['summary'], 'html' => Net_Gain_Episode_Content::render( $stored ) );
+	}
 	$parsed = Net_Gain_Episode_Body::for_post( $podcast_id );
 	return $parsed ? array( 'summary' => $parsed['summary'], 'html' => Net_Gain_Episode_Body::render( $parsed ) ) : null;
 }

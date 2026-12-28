@@ -146,6 +146,19 @@ class Net_Gain_CPT_Episode {
 			// section. Empty string for episodes published before this field
 			// existed - the theme degrades gracefully, same as ng_story_links.
 			'ng_website_show_notes' => array( 'type' => 'string', 'default' => '' ),
+			// The page's words as fields (class-episode-content.php), a JSON string; the headline once an editor has set one;
+			// the wording as it stands on the services it was published to; and which fields an editor has taken over.
+			'ng_page_content'             => array( 'type' => 'string', 'default' => '' ),
+			'ng_headline'                 => array( 'type' => 'string', 'default' => '' ),
+			'ng_youtube_description_live' => array( 'type' => 'string', 'default' => '' ),
+			'ng_linkedin_text'            => array( 'type' => 'string', 'default' => '' ),
+			'ng_kit_subject'              => array( 'type' => 'string', 'default' => '' ),
+			'ng_kit_preview'              => array( 'type' => 'string', 'default' => '' ),
+			'ng_edited_fields'            => array(
+				'type'         => 'array',
+				'default'      => array(),
+				'show_in_rest' => array( 'schema' => array( 'type' => 'array', 'items' => array( 'type' => 'string' ) ) ),
+			),
 			// Internal/machine references to the in-flight YouTube upload (Spec Section
 			// 6.3's two-phase upload-then-verify) - distinct from ng_url_youtube above,
 			// which is written only once the video is confirmed live.

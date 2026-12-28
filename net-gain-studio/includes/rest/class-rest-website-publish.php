@@ -98,14 +98,20 @@ class Net_Gain_REST_Website_Publish {
 		// confirmed directly against a real published episode's ng_meta_captivate_notes).
 		update_post_meta( $episode_id, 'ng_website_show_notes', self::website_show_notes( $meta['ng_meta_captivate_notes'] ) );
 
+		// The page's words as stored fields, when the job (or an editor) has set them; the script itself otherwise.
+		$content  = Net_Gain_Episode_Content::get( $episode_id );
+		$headline = (string) get_post_meta( $episode_id, 'ng_headline', true );
+
 		$postarr = array(
 			'post_type'    => 'podcast',
 			'post_status'  => 'publish',
-			'post_title'   => $meta['ng_meta_aioseo_title'] ?: $episode->post_title,
+			'post_title'   => $headline ?: ( $meta['ng_meta_aioseo_title'] ?: $episode->post_title ),
 			// linkify() is kept as a defensive pass over the narration body itself
 			// (in case a story ever mentions a URL inline) even though the links
 			// section above is no longer part of this string at all.
-			'post_content' => self::linkify( wpautop( $split['body'] ) ),
+			'post_content' => Net_Gain_Episode_Content::has_body( $content )
+				? Net_Gain_Episode_Content::post_content( $content )
+				: self::linkify( wpautop( $split['body'] ) ),
 			'post_excerpt' => $meta['ng_meta_website_excerpt'],
 			'meta_input'   => array(
 				'audio_file'            => $audio_url,
@@ -123,12 +129,17 @@ class Net_Gain_REST_Website_Publish {
 			if ( get_post_meta( $episode_id, 'ng_seo_hand_edited', true ) ) {
 				// An editor has taken over this page's wording: republishing must not put the generated title or
 				// excerpt back (it did on the Arbor episode, 2026-10-21).
-				unset( $postarr['post_title'], $postarr['post_excerpt'] );
+				if ( '' === $headline ) {
+					unset( $postarr['post_title'] );
+				}
+				if ( ! Net_Gain_Newscast_Fields::is_edited( $episode_id, 'excerpt' ) ) {
+					unset( $postarr['post_excerpt'] );
+				}
 			}
 			$postarr['ID'] = $meta['ng_website_post_id'];
-			$post_id       = wp_update_post( $postarr, true );
+			$post_id       = wp_update_post( wp_slash( $postarr ), true );
 		} else {
-			$post_id = wp_insert_post( $postarr, true );
+			$post_id = wp_insert_post( wp_slash( $postarr ), true );
 		}
 		if ( is_wp_error( $post_id ) ) {
 			throw new Exception( 'Could not save the public episode post: ' . $post_id->get_error_message() );

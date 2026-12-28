@@ -198,6 +198,16 @@ class WPClient:
             json={"destination": destination, "status": status, "note": note, "data": data or {}},
         )
 
+    def report_update(self, episode_id, destination, seq, ok, error=""):
+        """Tells the site whether an editor's change reached the service it was queued for."""
+        return self._request(
+            "POST", f"/wp-json/net-gain/v1/episodes/{episode_id}/updates",
+            json={"destination": destination, "seq": seq, "ok": ok, "error": error},
+        )
+
+    def set_tag_kinds(self, episode_id, kinds):
+        return self._request("POST", f"/wp-json/net-gain/v1/episodes/{episode_id}/tag-kinds", json={"kinds": kinds})
+
     def publish_website(self, episode_id):
         return self._request("POST", f"/wp-json/net-gain/v1/episodes/{episode_id}/publish-website")
 

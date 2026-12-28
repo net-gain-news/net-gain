@@ -63,3 +63,10 @@ After activation, create an Application Password for a user with the `ng_service
 ## Deliberately not built yet
 
 - Live Captivate validation at connect-time (Section 6.1's verification happens at episode-publish time, Phase 5) — the admin screen just saves the ID.
+
+## Editing a newscast and the site's pages
+
+- Each newscast has one screen (Newscast): headline, pictures, summaries, stories, markets, closing note and correction, tags, audio and publishing status. Saving changes only the fields that were changed; nothing else is rewritten, and later runs of the pipeline do not overwrite an edited field. Edits reach Captivate, YouTube and LinkedIn on the next pipeline pass. Emails already sent cannot change.
+- The page's words are stored as fields (`ng_page_content`); the public page is drawn from them.
+- Tags are per show (`ng_tag_{show id}`), managed with the standard WordPress tag box.
+- Site pages (home, about, contact and so on) show editable text boxes on their page edit screens; an emptied box shows the standard wording again.

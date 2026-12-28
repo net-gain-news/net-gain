@@ -49,7 +49,7 @@ class Net_Gain_Episodes_List_Page {
 							$finalization = get_post_meta( $episode->ID, 'ng_finalization', true );
 							$finalization = is_array( $finalization ) ? $finalization : array();
 							$detail_url   = add_query_arg(
-								array( 'page' => Net_Gain_Episode_Detail_Page::SLUG, 'episode_id' => $episode->ID ),
+								array( 'page' => Net_Gain_Newscast_Page::SLUG, 'episode_id' => $episode->ID ),
 								admin_url( 'admin.php' )
 							);
 							?>

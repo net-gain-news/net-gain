@@ -78,16 +78,15 @@ get_header();
 				<?php echo esc_html( $ng_blurb ); ?>
 			<?php else : ?>
 				<?php
-				printf(
-					'%1$s has come up in %2$s of %3$s since %4$s.',
-					esc_html( $ng_topic['name'] ),
-					esc_html( ng_tp_count_label( $ng_topic['count'] ) ),
-					esc_html( $ng_show_name ),
-					esc_html( mysql2date( 'F j, Y', $ng_topic['first'] ) )
-				);
+				echo esc_html( strtr( Net_Gain_Site_Wording::get( 'topics_summary' ), array(
+					'{topic}' => $ng_topic['name'],
+					'{count}' => ng_tp_count_label( $ng_topic['count'] ),
+					'{show}'  => $ng_show_name,
+					'{date}'  => mysql2date( 'F j, Y', $ng_topic['first'] ),
+				) ) );
 				?>
 			<?php endif; ?>
-			Each entry below links to the full newscast, with its transcript and source stories.
+			<?php echo esc_html( Net_Gain_Site_Wording::get( 'topics_links' ) ); ?>
 		</p>
 
 		<div style="display:flex;gap:16px;flex-wrap:wrap">
@@ -283,8 +282,8 @@ get_header();
 		<div class="mono" style="<?php echo esc_attr( $ng_eyebrow ); ?>">
 			<a href="<?php echo esc_url( home_url( '/' . $ng_show . '/' ) ); ?>" style="<?php echo esc_attr( $ng_crumb_style ); ?>"><?php echo esc_html( $ng_show_name ); ?></a> &middot; Topics
 		</div>
-		<h1 class="arch" style="font-weight:700;font-size:44px;letter-spacing:-0.03em;margin:0 0 16px;line-height:1.05">Topics</h1>
-		<p style="font-size:17px;color:var(--mu);max-width:680px;line-height:1.65;margin:0 0 36px">The companies, organizations, places and issues <?php echo esc_html( $ng_show_name ); ?> covers in K&#8209;12 education technology, security and policy. Pick one to see every newscast that covered it, newest first, with what we reported each time.</p>
+		<h1 class="arch" style="font-weight:700;font-size:44px;letter-spacing:-0.03em;margin:0 0 16px;line-height:1.05"><?php echo esc_html( Net_Gain_Site_Wording::get( 'topics_heading' ) ); ?></h1>
+		<p style="font-size:17px;color:var(--mu);max-width:680px;line-height:1.65;margin:0 0 36px"><?php echo esc_html( strtr( Net_Gain_Site_Wording::get( 'topics_intro' ), array( '{show}' => $ng_show_name ) ) ); ?></p>
 		<div style="display:flex;gap:16px;flex-wrap:wrap">
 			<div class="ng-stat-box">
 				<div class="mono" style="<?php echo esc_attr( $ng_stat_label ); ?>">Topic pages</div>

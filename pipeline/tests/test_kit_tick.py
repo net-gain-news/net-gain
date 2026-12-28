@@ -128,7 +128,7 @@ class SendEpisodeEmailTests(unittest.TestCase):
         self.assertEqual(kwargs["content"], "<table>DAILY</table>")
         self.assertEqual(kwargs["send_at"], "2026-11-06T21:51:30Z")
         self.assertEqual(self.steps(), ["in_progress", "done"])
-        self.wp.update_episode_meta.assert_called_once_with(696, {"ng_kit_broadcast_id": "555"})
+        self.wp.update_episode_meta.assert_any_call(696, {"ng_kit_broadcast_id": "555"})
         self.notify.assert_not_called()
 
     def test_it_looks_for_its_own_earlier_email_by_marker_first(self):

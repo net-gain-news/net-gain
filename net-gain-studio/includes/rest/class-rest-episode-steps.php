@@ -86,6 +86,11 @@ class Net_Gain_REST_Episode_Steps {
 			);
 		}
 
+		$problem = Net_Gain_Audio_Guard::problem( $episode_id, $attachment_id );
+		if ( $problem ) {
+			return $problem;
+		}
+
 		$step_status = get_post_meta( $episode_id, 'ng_step_status', true );
 		$step_status = is_array( $step_status ) ? $step_status : Net_Gain_Step_Status::default_status();
 

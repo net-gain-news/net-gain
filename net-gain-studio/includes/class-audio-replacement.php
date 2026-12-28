@@ -61,6 +61,11 @@ class Net_Gain_Audio_Replacement {
 			return new WP_Error( 'ng_attachment_forbidden', 'You can only use an audio file you uploaded yourself.', array( 'status' => 403 ) );
 		}
 
+		$problem = Net_Gain_Audio_Guard::problem( $episode_id, $attachment_id );
+		if ( $problem ) {
+			return $problem;
+		}
+
 		$current_id  = (int) get_post_meta( $episode_id, 'ng_audio_attachment_id', true );
 		$step_status = get_post_meta( $episode_id, 'ng_step_status', true );
 		$step_status = is_array( $step_status ) ? $step_status : Net_Gain_Step_Status::default_status();

@@ -98,6 +98,10 @@ class Net_Gain_My_Show_Page {
 				</p>
 			<?php endif; ?>
 
+			<?php if ( $episode && 'finalized' === $state ) : ?>
+				<p><a class="button button-primary" href="<?php echo esc_url( Net_Gain_Newscast_Page::url( $episode->ID ) ); ?>">Edit newscast</a></p>
+			<?php endif; ?>
+
 			<?php if ( $episode && in_array( $images_status, array( 'done', 'degraded' ), true ) ) : ?>
 				<?php
 				// Shown whenever images are ready, regardless of finalization state -
@@ -141,7 +145,7 @@ class Net_Gain_My_Show_Page {
 			array(
 				'post_type'      => Net_Gain_CPT_Episode::POST_TYPE,
 				'post_parent'    => $show_id,
-				'posts_per_page' => 11,
+				'posts_per_page' => 41,
 				'orderby'        => 'date',
 				'order'          => 'desc',
 			)
@@ -162,13 +166,13 @@ class Net_Gain_My_Show_Page {
 		?>
 		<hr>
 		<details>
-			<summary style="cursor:pointer;">Earlier episodes — replace an audio file</summary>
+			<summary style="cursor:pointer;">Earlier newscasts — edit, or replace the audio</summary>
 			<table class="widefat striped" style="margin-top:10px;">
 				<tbody>
-				<?php foreach ( array_slice( $rows, 0, 10 ) as $earlier ) : ?>
+				<?php foreach ( array_slice( $rows, 0, 40 ) as $earlier ) : ?>
 					<tr>
 						<td style="white-space:nowrap;"><?php echo esc_html( get_post_meta( $earlier->ID, 'ng_episode_date', true ) ); ?></td>
-						<td><?php echo esc_html( $earlier->post_title ); ?></td>
+						<td><a href="<?php echo esc_url( Net_Gain_Newscast_Page::url( $earlier->ID ) ); ?>"><?php echo esc_html( get_post_meta( $earlier->ID, 'ng_meta_aioseo_title', true ) ?: $earlier->post_title ); ?></a></td>
 						<td><?php Net_Gain_Audio_Replacement::render_control( $earlier->ID ); ?></td>
 					</tr>
 				<?php endforeach; ?>

@@ -88,6 +88,13 @@ class LinkedInClient:
         self._request("PUT", upload_url, data=data, headers={"Content-Type": "application/octet-stream"})
         return image_urn
 
+    def update_commentary(self, post_urn, commentary):
+        """Changes the words of a post already on the page (a partial update; its card and picture cannot be changed)."""
+        self._request(
+            "POST", f"{BASE_URL}/posts/{quote(post_urn, safe='')}",
+            headers={"X-RestLi-Method": "PARTIAL_UPDATE"}, json={"patch": {"$set": {"commentary": commentary}}},
+        )
+
     def create_post(self, payload):
         """Makes the post and returns its id (urn). Never retried (see the module note)."""
         response = self._request("POST", f"{BASE_URL}/posts", retry=False, json=payload)

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Net Gain Studio
  * Description:       Multi-tenant vertical newscast studio: data model and REST API for Verticals, Shows, Talent, and Episodes.
- * Version:           0.9.62
+ * Version:           0.9.63
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Net Gain
@@ -27,12 +27,13 @@ if ( ! isset( $_SERVER['HTTP_AUTHORIZATION'] ) && isset( $_SERVER['REDIRECT_HTTP
 	$_SERVER['HTTP_AUTHORIZATION'] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
 }
 
-define( 'NET_GAIN_VERSION', '0.9.62' );
+define( 'NET_GAIN_VERSION', '0.9.63' );
 define( 'NET_GAIN_PLUGIN_FILE', __FILE__ );
 define( 'NET_GAIN_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once NET_GAIN_PLUGIN_DIR . 'includes/helpers/class-step-status.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/helpers/class-dashboard-status.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/helpers/class-audio-guard.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-timezones.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-index-schedule.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-kit-settings.php';
@@ -71,9 +72,14 @@ require_once NET_GAIN_PLUGIN_DIR . 'includes/class-latest-redirect.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-entities.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-internal-links.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-share.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/class-episode-content.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-episode-body.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/class-newscast-fields.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/class-show-tags.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/rest/class-rest-newscast.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-topic-pages.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-listen-page.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/class-site-wording.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-signup-handoff.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-email-feed.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/class-public-surface.php';
@@ -82,7 +88,7 @@ require_once NET_GAIN_PLUGIN_DIR . 'includes/class-deactivator.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-shows-list-page.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-edit-show-page.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-episodes-list-page.php';
-require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-episode-detail-page.php';
+require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-newscast-page.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-script-review-page.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-my-show-page.php';
 require_once NET_GAIN_PLUGIN_DIR . 'includes/admin/class-dashboard-page.php';
@@ -143,6 +149,7 @@ add_action(
 		( new Net_Gain_REST_Page_Slug() )->register_routes();
 		( new Net_Gain_REST_Index_Snapshot() )->register_routes();
 		( new Net_Gain_REST_Photos() )->register_routes();
+		( new Net_Gain_REST_Newscast() )->register_routes();
 	}
 );
 
@@ -150,6 +157,9 @@ add_action( 'admin_menu', array( 'Net_Gain_Admin_Menu', 'register' ) );
 add_action( 'admin_enqueue_scripts', array( 'Net_Gain_Admin_Menu', 'enqueue_assets' ) );
 Net_Gain_Admin_Actions::register();
 Net_Gain_Story_Links_Editor::register();
+Net_Gain_Newscast_Page::register();
+Net_Gain_Newscast_Fields::register();
+Net_Gain_Show_Tags::register();
 
 Net_Gain_Website_Rewrite::register();
 Net_Gain_Attachment_Guard::register();
@@ -165,6 +175,7 @@ Net_Gain_Entities::register();
 Net_Gain_Internal_Links::register();
 Net_Gain_Topic_Pages::register();
 Net_Gain_Listen_Page::register();
+Net_Gain_Site_Wording::register();
 Net_Gain_Signup_Handoff::register();
 Net_Gain_Email_Feed::register();
 Net_Gain_Public_Surface::register();

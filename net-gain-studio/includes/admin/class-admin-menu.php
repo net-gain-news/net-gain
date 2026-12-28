@@ -24,6 +24,7 @@ class Net_Gain_Admin_Menu {
 
 	private static $asset_hooks = array();
 	private static $photos_hook = '';
+	private static $newscast_hook = '';
 
 	public static function register() {
 		add_menu_page(
@@ -81,14 +82,16 @@ class Net_Gain_Admin_Menu {
 			array( 'Net_Gain_Episodes_List_Page', 'render' )
 		);
 
-		add_submenu_page(
+		// The Newscast screen: admins and the show's anchors (checked inside the page).
+		self::$newscast_hook = add_submenu_page(
 			null,
-			'Episode Detail',
-			'Episode Detail',
-			self::CAPABILITY,
-			Net_Gain_Episode_Detail_Page::SLUG,
-			array( 'Net_Gain_Episode_Detail_Page', 'render' )
+			'Newscast',
+			'Newscast',
+			'read',
+			Net_Gain_Newscast_Page::SLUG,
+			array( 'Net_Gain_Newscast_Page', 'render' )
 		);
+		self::$asset_hooks[] = self::$newscast_hook;
 
 		// Script review is reachable by admins and by assigned talent - gated inside
 		// the page itself (a data relationship, not a capability), so the menu
@@ -133,6 +136,10 @@ class Net_Gain_Admin_Menu {
 
 		if ( ! in_array( $hook, self::$asset_hooks, true ) ) {
 			return;
+		}
+
+		if ( $hook === self::$newscast_hook ) {
+			Net_Gain_Newscast_Page::enqueue();
 		}
 
 		wp_enqueue_media();

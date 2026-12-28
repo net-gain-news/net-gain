@@ -227,7 +227,8 @@ class ProcessStoryClipsTests(unittest.TestCase):
         yt_mock, _ = self._run()
         self.assertEqual(yt_mock.upload_video.call_count, 1)
         stored = json.loads(self.wp.update_episode_meta.call_args[0][1]["ng_youtube_clips"])
-        self.assertEqual(stored, [{"story": 1, "video_id": "CLIPVID"}])
+        self.assertEqual([(c["story"], c["video_id"]) for c in stored], [(1, "CLIPVID")])
+        self.assertEqual(stored[0]["title"], GOOD["title"])    # kept so an editor can change it
         snippet = yt_mock.upload_video.call_args[0][2]
         self.assertEqual(snippet["title"], GOOD["title"])
         self.assertIn("Watch the full newscast: https://youtu.be/MAINVID", snippet["description"])

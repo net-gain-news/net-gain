@@ -108,34 +108,14 @@ class Net_Gain_Dashboard_Page {
 		<?php
 	}
 
-	/**
-	 * The two ways into the selected day's episode: its settings (this plugin's episode screen, with the publishing buttons)
-	 * and its content (the public podcast post in the WordPress editor). The status dots also link to things, but nothing
-	 * about a dot says so. The podcast post only exists once the episode's website page has been published.
-	 */
+	/** The way into the selected day's newscast. The status dots also link to things, but nothing about a dot says so. */
 	private static function render_episode_links( $episode ) {
-		if ( ! $episode ) {
+		if ( ! $episode || ! Net_Gain_REST_Permissions::can_act_on_episode_finalization( $episode['id'] ) ) {
 			return;
 		}
-		$settings_url = add_query_arg(
-			array( 'page' => Net_Gain_Episode_Detail_Page::SLUG, 'episode_id' => $episode['id'] ),
-			admin_url( 'admin.php' )
-		);
-		$content_id  = $episode['website_post_id'];
-		$content     = $content_id ? get_post( $content_id ) : null;
-		$content_url = ( $content && 'trash' !== $content->post_status && current_user_can( 'edit_post', $content_id ) )
-			? get_edit_post_link( $content_id, 'raw' )
-			: '';
 		?>
 		<span class="ng-episode-links">
-			<?php if ( Net_Gain_REST_Permissions::can_manage_episode( $episode['id'] ) ) : ?>
-				<a href="<?php echo esc_url( $settings_url ); ?>" target="_blank" rel="noopener">Episode settings</a>
-			<?php endif; ?>
-			<?php if ( $content_url ) : ?>
-				<a href="<?php echo esc_url( $content_url ); ?>" target="_blank" rel="noopener">Episode content</a>
-			<?php elseif ( ! $content ) : ?>
-				<span class="ng-episode-links-none">No episode content until the website page is published.</span>
-			<?php endif; ?>
+			<a href="<?php echo esc_url( Net_Gain_Newscast_Page::url( $episode['id'] ) ); ?>" target="_blank" rel="noopener">Edit newscast</a>
 		</span>
 		<?php
 	}
@@ -182,7 +162,7 @@ class Net_Gain_Dashboard_Page {
 			admin_url( 'admin.php' )
 		);
 		$detail_url = add_query_arg(
-			array( 'page' => Net_Gain_Episode_Detail_Page::SLUG, 'episode_id' => $episode['id'] ),
+			array( 'page' => Net_Gain_Newscast_Page::SLUG, 'episode_id' => $episode['id'] ),
 			admin_url( 'admin.php' )
 		);
 

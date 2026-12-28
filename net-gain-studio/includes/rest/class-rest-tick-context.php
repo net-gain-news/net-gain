@@ -75,6 +75,8 @@ class Net_Gain_REST_Tick_Context {
 				// Separate from in_flight_episodes: a replaced episode is usually fully
 				// published (settled), so it would never appear in that list.
 				'audio_replacements'  => Net_Gain_Audio_Replacement::pending_for_show( $show->ID ),
+				// Changes an editor made that still have to reach Captivate, YouTube or LinkedIn.
+				'pending_updates'     => Net_Gain_REST_Newscast::pending_for_show( $show->ID ),
 			);
 		}
 
@@ -111,7 +113,7 @@ class Net_Gain_REST_Tick_Context {
 				'post_type'      => Net_Gain_CPT_Episode::POST_TYPE,
 				'post_status'    => 'publish',
 				'post_parent'    => $show_id,
-				'posts_per_page' => 50,
+				'posts_per_page' => 200,
 				'orderby'        => 'date',
 				'order'          => 'DESC',
 			)

@@ -150,7 +150,7 @@ def card_index_from_snapshot(show_meta, episode_date):
     return {"pct": snapshot["daily_change_percent"], "ytd": snapshot.get("ytd_change_percent"), "moves": moves}
 
 
-def render_cards_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta):
+def render_cards_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta, only=""):
     """
     Code-built card path (show image mode "cards"): no AI imagery. Text is generated from the script (with the
     story-order audit), the template comes from the show's round-robin rotation, and all three formats are drawn
@@ -194,7 +194,7 @@ def render_cards_for_episode(wp, anthropic_generate, show, episode_id, episode, 
         raise RuntimeError(f"No card template fit this episode: {last_error}")
 
     result_meta = {CARD_TEMPLATE_META_KEY: chosen}
-    for spec, output_spec in OUTPUT_SPECS.items():
+    for spec, output_spec in wanted_specs(only):
         encoded = encode_with_size_cap(rendered[spec], output_spec["format"], output_spec["max_bytes"], output_spec.get("keep_dimensions", False))
         ext = "jpg" if output_spec["format"] == "JPEG" else "webp"
         filename = f"{show['slug']}-{episode_date}-{spec}.{ext}"
@@ -205,7 +205,8 @@ def render_cards_for_episode(wp, anthropic_generate, show, episode_id, episode, 
     logger.info("Drew card %s for episode %s (%s).", chosen, episode_id, show["name"])
 
 
-def render_photos_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta, config=None):
+def render_photos_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta, config=None,
+                              only="", photo_id=0, fresh=False):
     """
     Real-photo path (show image mode "photos"): pick a photo from the show's library for story 1, give it this use's
     crop variant and the show's duotone, optionally add a caption plate, frame it, upload the three formats, and record
@@ -229,7 +230,16 @@ def render_photos_for_episode(wp, anthropic_generate, show, episode_id, episode,
     stored_id = int(meta.get(PHOTO_ID_META_KEY) or 0)
     stored = next((p for p in photos if p["id"] == stored_id and p.get("status") != "retired"), None)
     relaxed = False
-    if stored:                                   # a re-render keeps the episode's own photo and crop
+    chosen_by_editor = next((p for p in photos if p["id"] == photo_id), None) if photo_id else None
+    if photo_id and chosen_by_editor is None:
+        raise RuntimeError("The chosen photo is not in this show's library.")
+    if fresh:                                    # an editor asked for a different photo
+        stored = None
+        photos = [p for p in photos if p["id"] != stored_id] or photos
+    if chosen_by_editor:
+        photo = chosen_by_editor
+        variant = photo_library.choose_variant(photo["id"], photo.get("use_count", 0))
+    elif stored:                                 # a re-render keeps the episode's own photo and crop
         photo = stored
         variant = json.loads(meta.get(PHOTO_VARIANT_META_KEY) or "null") or photo_library.choose_variant(photo["id"], photo.get("use_count", 0))
     else:
@@ -266,7 +276,7 @@ def render_photos_for_episode(wp, anthropic_generate, show, episode_id, episode,
     )
 
     result_meta = {PHOTO_ID_META_KEY: photo["id"], PHOTO_VARIANT_META_KEY: json.dumps(variant)}
-    for spec, output_spec in OUTPUT_SPECS.items():
+    for spec, output_spec in wanted_specs(only):
         encoded = encode_with_size_cap(rendered[spec], output_spec["format"], output_spec["max_bytes"], output_spec.get("keep_dimensions", False))
         ext = "jpg" if output_spec["format"] == "JPEG" else "webp"
         filename = f"{show['slug']}-{episode_date}-{spec}.{ext}"
@@ -278,7 +288,13 @@ def render_photos_for_episode(wp, anthropic_generate, show, episode_id, episode,
     return {"relaxed": relaxed, "photo_id": photo["id"]}
 
 
-def render_images_for_episode(wp, vertex_client, anthropic_generate, show, episode_id):
+def wanted_specs(only):
+    """The sizes to draw: the one asked for, or all of them."""
+    return [(only, OUTPUT_SPECS[only])] if only in OUTPUT_SPECS else list(OUTPUT_SPECS.items())
+
+
+def render_images_for_episode(wp, vertex_client, anthropic_generate, show, episode_id, spec="", photo_id=0, fresh=False):
+    only = spec    # one size asked for, or "" for all three (the loops below reuse the name spec)
     episode = wp.get_episode(episode_id)
     meta = episode.get("meta", {})
     episode_date = meta.get("ng_episode_date", "")
@@ -287,9 +303,10 @@ def render_images_for_episode(wp, vertex_client, anthropic_generate, show, episo
     show_meta = show_details.get("meta", {})
 
     if show_meta.get(IMAGE_MODE_META_KEY) == "cards":
-        return render_cards_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta)
+        return render_cards_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta, only=only)
     if show_meta.get(IMAGE_MODE_META_KEY) == "photos":
-        return render_photos_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta)
+        return render_photos_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta,
+                                         only=only, photo_id=photo_id, fresh=fresh)
 
     image_prompt = generate_image_prompt_for_episode(
         anthropic_generate, show["name"], episode_date, meta.get("ng_script_final", "")
@@ -311,7 +328,7 @@ def render_images_for_episode(wp, vertex_client, anthropic_generate, show, episo
         base_image = apply_duotone(base_image, shadow, highlight)
 
     result_meta = {}
-    for spec, output_spec in OUTPUT_SPECS.items():
+    for spec, output_spec in wanted_specs(only):
         encoded_bytes, filename = composite_and_encode(
             base_image, frame_bytes[spec], output_spec, show["slug"], episode_date, spec
         )

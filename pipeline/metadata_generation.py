@@ -567,12 +567,52 @@ def _finalize(metadata):
     return metadata
 
 
+def fallback_metadata(show_name, episode_date, final_script, reason):
+    """
+    Plain text taken straight from the script, for the day no generated attempt keeps the script's story order: publishing
+    is never held up for a headline (operator's decision, 2026-12-28). Nothing here is written by the model. The caller
+    alerts the operator, who can rewrite any of it on the Newscast screen. Carries "fallback_reason".
+    """
+    links = script_links(final_script)
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", final_script or "") if p.strip()]
+    summary = ""
+    if paragraphs:
+        found = re.search(r"(?:Making news today|Today)\s*:\s*(.+)$", paragraphs[0], re.I | re.S)
+        summary = " ".join((found.group(1) if found else paragraphs[0]).split())
+        summary = summary[:1].upper() + summary[1:]
+    lead = links[0][0] if links else (summary or show_name)
+    title = _clip(lead, TITLE_MAX_CHARS)
+    description = _clip(summary or lead, DESC_CHARS_TARGET_MAX)
+    escape = lambda t: t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    notes, _ = ensure_notes_links(f"<p>{escape(summary or lead)}</p>", final_script)
+    result = _finalize({
+        "captivate_title": title,
+        "captivate_notes": notes,
+        "aioseo_title": title,
+        "aioseo_description": description,
+        "website_excerpt": description,
+        "youtube_title": _clip(lead, 95),
+        "youtube_description": summary or lead,
+        "youtube_tags": [],
+    })
+    result["fallback_reason"] = reason
+    return result
+
+
+def _clip(text, limit):
+    """text cut at a word boundary to at most limit characters, without trailing punctuation."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text.rstrip(" .,;:")
+    return text[: limit + 1].rsplit(" ", 1)[0][:limit].rstrip(" .,;:-")
+
+
 def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, final_script, recent_titles=None):
     """
     Four independent guards, each regenerating on failure:
     - story order (never relaxed): every field must inherit the script's story order,
-      checked by a separate audit call; if no attempt passes, StoryOrderError is raised
-      so the step fails loudly instead of publishing a wrongly ordered headline.
+      checked by a separate audit call; if no attempt passes, plain text taken straight from the script is
+      published instead (fallback_metadata) and the operator is alerted - never a wrongly ordered headline.
     - the news, not the topic (2026-10-19): the same audit call says what is NEW in story 1 today and whether
       each title states it. A title that only names the subject ("ETS Student Data Breach") reads as old news
       when the story is a follow-up, so it is regenerated with the new development spelled out. If no attempt
@@ -645,10 +685,10 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
             feedback += youtube_copy_feedback(yt_problems)
 
     if not valid_attempts:
-        raise StoryOrderError(
-            f"No metadata attempt kept the script's story order after {MAX_METADATA_ATTEMPTS} tries: "
-            + "; ".join(last_problems)
-        )
+        reason = (f"No metadata attempt kept the script's story order after {MAX_METADATA_ATTEMPTS} tries: "
+                  + "; ".join(last_problems))
+        logger.error("%s Publishing plain text from the script instead.", reason)
+        return fallback_metadata(show_name, episode_date, final_script, reason)
 
     best = min((len(topic_only), len(style)) for _, topic_only, style in valid_attempts)
     candidates = [m for m, topic_only, style in valid_attempts if (len(topic_only), len(style)) == best]

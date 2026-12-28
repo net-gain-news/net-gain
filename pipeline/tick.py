@@ -46,6 +46,8 @@ import linkedin_art
 import linkedin_copy
 import linkedin_post
 import linkedin_token
+import newscast_updates
+import page_content
 import photo_library
 import script_hold
 import youtube_client as yt
@@ -229,6 +231,7 @@ def images_due(show, episode):
     pending = [
         a for a in show.get("pending_actions", []) or []
         if a.get("action") == "generate_images" and a.get("status") == "pending"
+        and a.get("episode_date") in (None, "", episode.get("episode_date"))
     ]
     if current in ("done", "degraded") and not any(a.get("force") for a in pending):
         return False, pending
@@ -240,8 +243,11 @@ def render_episode_images(wp, client, vertex_client, config, show, episode, pend
     episode_id = episode["id"]
     try:
         wp.update_step(episode_id, "images_rendered", "in_progress")
+        # The newest request says what is wanted: one size or all, a chosen photo, or a different one.
+        asked = pending[-1] if pending else {}
         result = render_images_for_episode(
-            wp, vertex_client, lambda **kwargs: anthropic_generate(client, **kwargs), show, episode_id
+            wp, vertex_client, lambda **kwargs: anthropic_generate(client, **kwargs), show, episode_id,
+            spec=asked.get("spec") or "", photo_id=int(asked.get("photo_id") or 0), fresh=bool(asked.get("fresh")),
         )
         wp.update_step(episode_id, "images_rendered", "done")
         if isinstance(result, dict) and result.get("relaxed"):
@@ -385,7 +391,7 @@ def hand_edited_fields(meta):
     return HAND_EDITED_FIELDS if (meta or {}).get("ng_seo_hand_edited") else ()
 
 
-def generate_metadata(wp, client, show, episode_id, force=False):
+def generate_metadata(wp, client, show, episode_id, force=False, config=None):
     """
     Generates and stores the episode's metadata (titles, notes, descriptions...). Idempotent: the Captivate, website
     and YouTube paths each call this, and each decides from a status snapshot that can be stale within one tick -
@@ -400,6 +406,7 @@ def generate_metadata(wp, client, show, episode_id, force=False):
     if not force and status in ("done", "degraded") and meta.get("ng_meta_captivate_title") and meta.get("ng_meta_aioseo_title"):
         logger.info("Metadata for episode %s is already generated; not regenerating.", episode_id)
         ensure_entities(wp, lambda **kwargs: anthropic_generate(client, **kwargs), show, episode_id)
+        ensure_page_content(wp, client, show, episode_id, meta, config=config)
         return
 
     metadata = generate_metadata_for_episode(
@@ -429,10 +436,38 @@ def generate_metadata(wp, client, show, episode_id, force=False):
     }
     for key in hand_edited_fields(meta):
         fields.pop(key, None)
+    # A field an editor has changed on the Newscast screen is also refused by the site itself.
     wp.update_episode_meta(episode_id, fields)
     wp.update_step(episode_id, "metadata_generated", "done")
+    if metadata.get("fallback_reason"):
+        notify_failure(
+            config or {}, show["name"], "headline (published a plain one from the script)",
+            f"The newscast of {meta.get('ng_episode_date', '')} went out with plain titles and summaries taken straight from "
+            f"the script. Rewrite them on the Newscast screen. {metadata['fallback_reason']}",
+        )
+    ensure_page_content(wp, client, show, episode_id, meta, force=force, config=config)
     # Topic tags for the website's related-newscast links and topic pages: enrichment, never blocks (entities.py).
     ensure_entities(wp, lambda **kwargs: anthropic_generate(client, **kwargs), show, episode_id)
+
+
+def ensure_page_content(wp, client, show, episode_id, meta, force=False, config=None):
+    """
+    Stores the page's words as fields (page_content.py), once. Never raises: without them the website falls back to matching
+    the script against its link captions, and the operator is told.
+    """
+    if meta.get("ng_page_content") and not force:
+        return
+    try:
+        content = page_content.build_page_content(
+            lambda **kwargs: anthropic_generate(client, **kwargs), meta.get("ng_script_final", ""))
+        if content is None:
+            raise RuntimeError("no usable layout for this script")
+        wp.update_episode_meta(episode_id, {"ng_page_content": json.dumps(content, ensure_ascii=False)})
+    except Exception as exc:
+        logger.warning("Could not lay out the page for episode %s: %s", episode_id, exc, exc_info=True)
+        notify_failure(config or {}, show["name"], "page layout",
+                       f"The newscast of {meta.get('ng_episode_date', '')} could not be split into stories for its page "
+                       f"({exc}). Check the page and edit it on the Newscast screen.")
 
 
 def append_notes_footer(notes, footer):
@@ -724,7 +759,7 @@ def publish_episode_to_captivate(wp, client, captivate, config, show, episode):
 
     try:
         if metadata_status not in ("done", "degraded"):
-            generate_metadata(wp, client, show, episode_id)
+            generate_metadata(wp, client, show, episode_id, config=config)
 
         wp.update_step(episode_id, "captivate_published", "in_progress")
         episode_number = publish_to_captivate(wp, captivate, show, episode_id, episode.get("finalization") or {}, config=config)
@@ -1048,7 +1083,7 @@ def publish_episode_to_website(wp, client, config, show, episode, captivate=None
 
     try:
         if metadata_status not in ("done", "degraded"):
-            generate_metadata(wp, client, show, episode_id)
+            generate_metadata(wp, client, show, episode_id, config=config)
 
         wp.update_step(episode_id, "website_published", "in_progress")
         if captivate is not None:    # the email must show the length Captivate serves
@@ -1243,7 +1278,7 @@ def upload_episode_to_youtube(wp, client, config, show, episode_id, meta):
     step_status = meta.get("ng_step_status", {}) or {}
     metadata_status = step_status.get("metadata_generated", {}).get("status", "pending")
     if metadata_status not in ("done", "degraded"):
-        generate_metadata(wp, client, show, episode_id)
+        generate_metadata(wp, client, show, episode_id, config=config)
         meta = wp.get_episode(episode_id).get("meta", {})
 
     title = meta.get("ng_meta_youtube_title", "")
@@ -1320,6 +1355,7 @@ def upload_episode_to_youtube(wp, client, config, show, episode_id, meta):
         status = build_youtube_upload_status(show)
 
         video_id = yt.upload_video(service, video_path, snippet, status)
+        _remember_wording(wp, episode_id, {"ng_youtube_description_live": description})
         # Written immediately - this is the one piece of state that makes the
         # two-phase upload/verify flow resumable at all if this process dies
         # right after the upload succeeds.
@@ -1596,6 +1632,7 @@ def send_episode_email(wp, kit_client, config, show, episode, pending, now=None)
         wp.update_step(episode_id, "kit_emailed", "in_progress")
         marked_in_progress = True
         broadcast = kit_client.create_broadcast(**payload)
+        _remember_wording(wp, episode_id, {"ng_kit_subject": payload["subject"], "ng_kit_preview": payload.get("preview_text", "")})
         _record_kit_email(wp, show, episode_id, broadcast, pending, adopted=False, send_at=payload["send_at"])
     except (KitError, kit_email.KitEmailError, requests.exceptions.RequestException) as exc:
         transient = getattr(exc, "transient", True)    # the feed not yet listing the page, or a network fault, resolves by itself
@@ -1733,6 +1770,22 @@ def _record_linkedin_post(wp, show, episode_id, post_urn, pending, adopted):
     logger.info("LinkedIn post for episode %s (%s): %s", episode_id, show["name"], note)
 
 
+def _page_story_names(meta):
+    try:
+        stories = json.loads(meta.get("ng_page_content") or "{}").get("stories") or []
+    except (TypeError, ValueError, AttributeError):
+        return []
+    return [" ".join(str(s.get("name") or "").split()) for s in stories if s.get("name")]
+
+
+def _remember_wording(wp, episode_id, fields):
+    """Keeps what a service was sent, so an editor sees and edits the real wording. Never gets in the way of publishing."""
+    try:
+        wp.update_episode_meta(episode_id, fields)
+    except Exception:
+        logger.warning("Could not record the wording sent for episode %s.", episode_id, exc_info=True)
+
+
 def linkedin_text(config, show, meta, headline, link, generate_fn, now):
     """
     The post's words, as LinkedIn-formatted text: the operator's format (linkedin_copy), with the episode's reviewed
@@ -1742,7 +1795,7 @@ def linkedin_text(config, show, meta, headline, link, generate_fn, now):
     """
     hashtags = linkedin_post.choose_hashtags((show.get("linkedin") or {}).get("hashtags"), meta.get("ng_entities"))
     footer = linkedin_post.sponsor_footer((show.get("linkedin") or {}).get("sponsor"))
-    names = linkedin_copy.story_names(meta.get("ng_story_links"))
+    names = _page_story_names(meta) or linkedin_copy.story_names(meta.get("ng_story_links"))
     episode_date = meta.get("ng_episode_date", "")
 
     def tell(what, reason):
@@ -1840,6 +1893,10 @@ def post_episode_to_linkedin(wp, linkedin_client, config, show, episode, pending
         link = linkedin_post.tag_link(permalink)
         title = meta.get("ng_meta_captivate_title") or full.get("title", {}).get("rendered", "")
         commentary = linkedin_text(config, show, meta, title, link, generate_fn, now)
+        # An editor's wording, saved before the post went out, is what goes out.
+        if "linkedin_text" in (meta.get("ng_edited_fields") or []) and meta.get("ng_linkedin_text"):
+            commentary = newscast_updates.commentary_from_plain(meta["ng_linkedin_text"], linkedin.get("sponsor"))
+        _remember_wording(wp, episode_id, {"ng_linkedin_text": newscast_updates.plain_from_commentary(commentary)})
         description = meta.get("ng_meta_website_excerpt") or meta.get("ng_meta_aioseo_description") or ""
 
         thumbnail_urn = None
@@ -2116,6 +2173,7 @@ def process_show(wp, client, captivate, vertex_client, config, show, kit_client=
         refresh=bool(show.get("audio_replacements")),
     )
     run_phase(wp, show, "finalizations", check_finalizations, wp, show)
+    run_phase(wp, show, "editor changes", process_pending_updates, wp, client, captivate, linkedin_client, config, show)
     run_phase(wp, show, "image rendering", process_image_rendering, wp, client, vertex_client, config, show)
     run_phase(wp, show, "Captivate publishes", process_captivate_publishes, wp, client, captivate, config, show)
     run_phase(wp, show, "Captivate live check", process_captivate_live_check, wp, captivate, config, show)
@@ -2191,7 +2249,8 @@ def process_story_clips(wp, client, config, show):
             video_path, _duration = render_still_video(thumbnail_bytes, clip_audio, workdir, audio_extension="mp3")
             video_id = yt.upload_video(service, video_path, snippet, build_youtube_upload_status(show))
             # Saved at once: it is what stops a retry from making the same clip twice.
-            made.append({"story": item["story"], "video_id": video_id})
+            made.append({"story": item["story"], "video_id": video_id,
+                         "title": copy["title"], "description": description, "tags": copy["tags"]})
             wp.update_episode_meta(episode_id, {"ng_youtube_clips": json.dumps(made)})
             thumbnail_path = Path(workdir) / "thumbnail.jpg"
             thumbnail_path.write_bytes(thumbnail_bytes)
@@ -2206,6 +2265,81 @@ def process_story_clips(wp, client, config, show):
         logger.warning("YouTube clip for story %d of episode %s failed (%d of %d): %s", item["story"], episode_id, failures, youtube_clips.MAX_FAILURES, exc)
         if failures >= youtube_clips.MAX_FAILURES:
             notify_failure(config, show["name"], "youtube_clips", f"Giving up on the YouTube clips for episode {episode_id} after {failures} failed passes: {exc}")
+
+
+def process_pending_updates(wp, client, captivate, linkedin_client, config, show):
+    """
+    Changes made on the Newscast screen, sent on to Captivate, YouTube, its clips and LinkedIn: only the changed fields, one
+    report per destination. A destination that keeps failing is given up after a few passes and the operator told once; a
+    fresh save queues it again.
+    """
+    for item in show.get("pending_updates") or []:
+        episode_id = item["id"]
+        meta = wp.get_episode(episode_id).get("meta", {})
+        for destination, entry in (item.get("pushes") or {}).items():
+            fields = entry.get("fields") or []
+            try:
+                _push_update(wp, client, captivate, linkedin_client, config, show, episode_id, meta, destination, fields)
+                wp.report_update(episode_id, destination, entry.get("seq"), True)
+                logger.info("Sent the %s changes of episode %s to %s.", ", ".join(map(str, fields)), episode_id, destination)
+            except Exception as exc:
+                logger.warning("Could not send episode %s changes to %s: %s", episode_id, destination, exc, exc_info=True)
+                wp.report_update(episode_id, destination, entry.get("seq"), False, str(exc)[:300])
+                if int(entry.get("attempts") or 0) == UPDATE_ATTEMPTS - 1:
+                    notify_failure(config, show["name"], f"sending your edit to {destination}",
+                                   f"The change to the newscast of {item.get('episode_date', '')} could not be sent: {exc}")
+
+
+UPDATE_ATTEMPTS = 5      # the same number the plugin stops listing a change at
+
+
+def _push_update(wp, client, captivate, linkedin_client, config, show, episode_id, meta, destination, fields):
+    if destination == "captivate":
+        art = wp.get_attachment_url(meta["ng_image_square_id"], original=True) if "picture" in fields and meta.get("ng_image_square_id") else ""
+        notes = append_notes_footer(meta.get("ng_meta_captivate_notes", ""), show.get("captivate_notes_footer"))
+        newscast_updates.update_captivate(captivate, show, meta, fields, notes, art)
+    elif destination == "youtube":
+        video_id = meta.get("ng_youtube_video_id")
+        if not video_id:
+            raise RuntimeError("The episode has no YouTube video.")
+        description = meta.get("ng_youtube_description_live") or ""
+        if "description" in fields and not description:
+            description = build_final_youtube_description(
+                meta.get("ng_meta_youtube_description", ""), meta.get("ng_url_website", ""),
+                show.get("youtube_description_boilerplate", ""), youtube_hashtags_for(show, meta),
+                youtube_chapters_block(wp, config, show, episode_id, meta),
+            )
+        service = newscast_updates.youtube_service(wp, show)
+        with tempfile.TemporaryDirectory() as workdir:
+            newscast_updates.update_youtube_video(
+                service, video_id, newscast_updates.youtube_changes(meta, fields, description),
+                _thumbnail_file(wp, meta, workdir) if "picture" in fields else None,
+            )
+    elif destination == "clips":
+        service = newscast_updates.youtube_service(wp, show)
+        with tempfile.TemporaryDirectory() as workdir:
+            for video_id, (changes, picture) in newscast_updates.clip_changes(meta, fields).items():
+                newscast_updates.update_youtube_video(
+                    service, video_id, changes, _thumbnail_file(wp, meta, workdir) if picture else None)
+    elif destination == "linkedin":
+        if linkedin_client is None:
+            raise RuntimeError("The server has no LinkedIn sign-in saved.")
+        linkedin_client.update_commentary(
+            meta["ng_linkedin_post_urn"],
+            newscast_updates.commentary_from_plain(meta.get("ng_linkedin_text", ""), (show.get("linkedin") or {}).get("sponsor")),
+        )
+    elif destination == "tags":
+        wp.set_tag_kinds(episode_id, newscast_updates.tag_kinds(
+            wp, lambda **kwargs: anthropic_generate(client, **kwargs), show, episode_id, fields))
+    else:
+        raise RuntimeError(f"Unknown destination {destination!r}.")
+
+
+def _thumbnail_file(wp, meta, workdir):
+    path = Path(workdir) / "thumbnail.jpg"
+    if not path.exists():
+        path.write_bytes(wp.download_binary(wp.get_attachment_url(meta["ng_image_16x9_id"])))
+    return path
 
 
 # Cron starts a pass every minute so a finished recording is picked up quickly, but nothing about tagging uploaded photos

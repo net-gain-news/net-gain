@@ -105,6 +105,8 @@ button.ng-topic.is-on { border-color: var(--acl); color: var(--fg); background: 
 .ng-src-l { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mu); }
 .ng-src a { text-decoration: underline; text-underline-offset: 3px; word-break: break-all; }
 .ng-story.ng-note p { font-style: italic; }
+.ng-orig-t { flex: 1 1 100%; color: var(--mu); }
+.ng-orig-t strong { color: var(--fg); }
 .ng-ep-topics.ng-ep-topics-end { margin: 28px 0 8px; }
 @media (max-width: 600px) { .ng-story h2 { font-size: 21px; } .ng-story { padding: 24px 0 20px; } }
 
