@@ -184,6 +184,8 @@ class Net_Gain_CPT_Show {
 			// created (the sponsor line). The website's show notes come from the generated notes themselves, so this
 			// does not appear there. Edited by the show owner, never written by the AI.
 			'ng_captivate_notes_footer' => array( 'type' => 'string', 'default' => '' ),
+			// Ticker symbols not trading at present, one "SYMBOL Company" per line; never written by the AI (pipeline/text_rules.py).
+			'ng_retired_tickers' => array( 'type' => 'string', 'default' => '' ),
 			// Email through Kit's API (see includes/class-kit-settings.php). ng_kit_since is stamped when sending is switched on and
 			// bounds which episodes may be emailed; ng_kit_weekly_last_slot is written by the pipeline only (the weekly send it has handled).
 			'ng_kit_enabled'            => array( 'type' => 'boolean', 'default' => false ),

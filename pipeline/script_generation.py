@@ -13,7 +13,7 @@ actually wanted instead of the draft).
 import re
 
 from edtech_index import snapshot_label as show_snapshot_label
-from text_rules import K12_PROMPT_RULE, RETIRED_TICKER_PROMPT_RULE
+from text_rules import K12_PROMPT_RULE, retired_ticker_prompt_rule
 
 
 def strip_html(html):
@@ -113,8 +113,8 @@ def build_system_prompt(guidelines_text, show_name, snapshot_label):
         "or \"closing\" price. Report a move as the day's move (rose, fell, gained, "
         f"lost), and where a time is needed say \"as of {snapshot_label}\".\n"
         f"- {K12_PROMPT_RULE}\n"
-        f"- {RETIRED_TICKER_PROMPT_RULE}\n"
-        "- You are drafting from published sources and have contacted nobody. Never write that this show, \"we\" or "
+        + (f"- {retired_ticker_prompt_rule()}\n" if retired_ticker_prompt_rule() else "")
+        + "- You are drafting from published sources and have contacted nobody. Never write that this show, \"we\" or "
         "\"I\" asked, contacted, heard from, received or confirmed anything, or that anyone did not respond to us. When "
         "reporting that a source sought comment or got no reply, name the outlet that did.\n"
         "- In the list of story links after the script, write each story's caption yourself as a short headline that "

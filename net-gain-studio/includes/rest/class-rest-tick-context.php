@@ -68,6 +68,7 @@ class Net_Gain_REST_Tick_Context {
 				'youtube_description_boilerplate' => get_post_meta( $show->ID, 'ng_youtube_description_boilerplate', true ),
 				'youtube_hashtags'    => Net_Gain_LinkedIn_Settings::sanitize_hashtags( (string) get_post_meta( $show->ID, 'ng_youtube_hashtags', true ) ),
 				'captivate_notes_footer' => get_post_meta( $show->ID, 'ng_captivate_notes_footer', true ),
+				'retired_tickers'     => get_post_meta( $show->ID, 'ng_retired_tickers', true ),
 				'kit'                 => Net_Gain_Kit_Settings::for_show( $show->ID, $show->post_name ),
 				'linkedin'            => Net_Gain_LinkedIn_Settings::for_show( $show->ID ),
 				'effective_talent_today' => Net_Gain_Talent_Assignments::get_effective_talent( $show->ID, wp_date( 'Y-m-d', null, new DateTimeZone( Net_Gain_Timezones::script_zone( $show->ID ) ) ) ),

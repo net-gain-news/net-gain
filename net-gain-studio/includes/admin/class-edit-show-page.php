@@ -417,6 +417,14 @@ class Net_Gain_Edit_Show_Page {
 					</tr>
 
 					<tr>
+						<th><label for="ng_retired_tickers">Ticker symbols not to write</label></th>
+						<td>
+							<textarea id="ng_retired_tickers" name="ng_retired_tickers" rows="4" class="regular-text code" placeholder="PWSC PowerSchool"><?php echo esc_textarea( $get( 'ng_retired_tickers' ) ); ?></textarea>
+							<p class="description">Symbols that are not trading at present, for example after a company is taken private. One per line: the symbol, a space, the company name. New scripts, show notes and descriptions leave these symbols out. If a company lists again under the same symbol, delete its line; a new symbol is never blocked. Published pages and posts are not changed.</p>
+						</td>
+					</tr>
+
+					<tr>
 						<th><label for="ng_captivate_notes_footer">Captivate show notes footer</label></th>
 						<td>
 							<textarea id="ng_captivate_notes_footer" name="ng_captivate_notes_footer" rows="3" class="large-text code"><?php echo esc_textarea( $get( 'ng_captivate_notes_footer' ) ); ?></textarea>

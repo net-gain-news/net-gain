@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cards
 from anthropic_client import generate
 from metadata_generation import generate_metadata_for_episode
-from text_rules import K12_PROMPT_RULE, NB_HYPHEN, apply_text_rules, machine_safe
+from text_rules import K12_PROMPT_RULE, NB_HYPHEN, apply_text_rules, machine_safe, retired_ticker_prompt_rule, set_retired_tickers
 
 NB = NB_HYPHEN
 
@@ -101,14 +101,26 @@ class CardGlyphTests(unittest.TestCase):
 
 
 class RetiredTickerTests(unittest.TestCase):
-    def test_the_ticker_of_a_company_taken_private_is_removed(self):
-        self.assertEqual(apply_text_rules("PowerSchool ($PWSC) cut jobs."), "PowerSchool cut jobs.")
-        self.assertEqual(apply_text_rules("PowerSchool (NYSE: PWSC), and $PWSC."), "PowerSchool, and.")
-        self.assertEqual(json.loads(apply_text_rules('["$PWSC", "Akira", "PWSC"]')), ["Akira"])
+    def setUp(self):
+        set_retired_tickers("PWSC PowerSchool\n$INST Instructure\n\nnot a line")
+        self.addCleanup(set_retired_tickers, "")
 
-    def test_other_tickers_and_addresses_are_left(self):
-        text = "Chegg ($CHGG) at https://a.example/PWSC and formerly traded as PWSC"
+    def test_a_listed_symbol_is_removed(self):
+        self.assertEqual(apply_text_rules("PowerSchool ($PWSC) cut jobs."), "PowerSchool cut jobs.")
+        self.assertEqual(apply_text_rules("Instructure (NYSE: INST), and $PWSC."), "Instructure, and.")
+        self.assertEqual(json.loads(apply_text_rules('["$PWSC", "Akira", "INST"]')), ["Akira"])
+
+    def test_a_new_symbol_longer_symbols_and_addresses_are_left(self):
+        text = "PowerSchool ($PSCH), $INSTX and $INST.A at https://a.example/PWSC, formerly traded as PWSC"
         self.assertEqual(apply_text_rules(text), text)
+
+    def test_a_deleted_line_is_written_again(self):
+        set_retired_tickers("PWSC PowerSchool")
+        self.assertEqual(apply_text_rules("Instructure ($INST)"), "Instructure ($INST)")
+        self.assertNotIn("INST", retired_ticker_prompt_rule())
+        set_retired_tickers("")
+        self.assertEqual(apply_text_rules("$PWSC"), "$PWSC")
+        self.assertEqual(retired_ticker_prompt_rule(), "")
 
 
 if __name__ == "__main__":

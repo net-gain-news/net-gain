@@ -151,6 +151,7 @@ class Net_Gain_Admin_Actions {
 
 		update_post_meta( $show_id, 'ng_is_test', ! empty( $_POST['ng_is_test'] ) );
 
+		update_post_meta( $show_id, 'ng_retired_tickers', sanitize_textarea_field( wp_unslash( $_POST['ng_retired_tickers'] ?? '' ) ) );
 		update_post_meta(
 			$show_id,
 			'ng_youtube_description_boilerplate',

@@ -70,6 +70,7 @@ from notify import notify_failure, send_notice
 from run_lock import (FetchBusy, ShowBusy, clear_fetch_failure, fetch_backoff_remaining, fetch_lock, note_fetch_failed,
                       show_lock)
 from script_generation import generate_script_for_show
+from text_rules import set_retired_tickers
 from signature_strip import refresh_signature_strip
 from video_composition import ffmpeg_path, render_still_video
 from wp_client import WPClient
@@ -2169,6 +2170,7 @@ def process_show(wp, client, captivate, vertex_client, config, show, kit_client=
     Captivate, the website (and the signature strip), YouTube, then the email through Kit and the LinkedIn post (each depends on none of the earlier steps except the website page); the housekeeping that can take minutes (tagging photos)
     and script generation come last so they never hold up a release. Called every minute by cron under the show's lock.
     """
+    set_retired_tickers(show.get("retired_tickers"))    # for everything written in this pass; each show has its own list
     run_phase(
         wp, show, "audio replacements", process_audio_replacements, wp, captivate, config, show, notify_failure,
         refresh=bool(show.get("audio_replacements")),
