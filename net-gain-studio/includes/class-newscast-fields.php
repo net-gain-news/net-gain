@@ -313,13 +313,6 @@ class Net_Gain_Newscast_Fields {
 		update_post_meta( $episode_id, self::PUSHES, wp_slash( self::queue( is_array( $pushes ) ? $pushes : array(), $destination, $field, time() ) ) );
 	}
 
-	/** A newly typed tag waiting to be given a type. */
-	public static function queue_tag_kind( $episode_id, $term_id, $name ) {
-		$pushes = get_post_meta( $episode_id, self::PUSHES, true );
-		$pushes = self::queue( is_array( $pushes ) ? $pushes : array(), 'tags', (int) $term_id . ':' . $name, time() );
-		update_post_meta( $episode_id, self::PUSHES, wp_slash( $pushes ) );
-	}
-
 	private static function set_meta( $episode_id, $key, $value ) {
 		update_post_meta( $episode_id, $key, wp_slash( $value ) );
 	}

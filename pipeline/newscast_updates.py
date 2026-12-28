@@ -13,7 +13,6 @@ import re
 import youtube_client as yt
 from audio_replacement import captivate_episode_id
 from captivate_client import episode_update_payload, secure_show_ad_slots, unwrap_episode
-from entities import KINDS, known_entity_kinds
 from linkedin_post import escape_commentary, hashtag_markup
 
 logger = logging.getLogger("net_gain.newscast_updates")
@@ -134,42 +133,4 @@ def clip_changes(meta, fields):
         elif name in ("title", "description", "tags"):
             changes[name] = clips[video_id].get(name, [] if name == "tags" else "")
         out[video_id] = (changes, picture)
-    return out
-
-
-# --- the type of a tag an editor typed in ---------------------------------------------------------------------------------
-
-_KIND_SCHEMA = {
-    "type": "object",
-    "properties": {"tags": {"type": "array", "items": {
-        "type": "object",
-        "properties": {"name": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)}},
-        "required": ["name", "kind"],
-        "additionalProperties": False,
-    }}},
-    "required": ["tags"],
-    "additionalProperties": False,
-}
-
-
-def tag_kinds(wp, anthropic_generate, show, episode_id, fields):
-    """{term_id: kind} for fields like "123:Chegg": the type used before on this show, else one the model gives."""
-    wanted = {}
-    for field in fields:
-        term_id, _, name = str(field).partition(":")
-        wanted[term_id] = name
-    known = known_entity_kinds(wp.list_episodes_for_show(show["id"]), exclude_id=episode_id)
-    by_lower = {name.lower(): kind for name, kind in known.items() if kind in KINDS}
-    out = {term_id: by_lower[name.lower()] for term_id, name in wanted.items() if name.lower() in by_lower}
-    unknown = [name for term_id, name in wanted.items() if term_id not in out]
-    if unknown:
-        answer = json.loads(anthropic_generate(
-            system="Say what each tag on an education-technology newscast names: a company (a business), an organization "
-                   "(a school district, university, agency, association or nonprofit), a place, or a topic (a subject).",
-            user_content="\n".join(unknown), tools=[], response_schema=_KIND_SCHEMA,
-        ))
-        given = {t["name"].lower(): t["kind"] for t in answer.get("tags", [])}
-        for term_id, name in wanted.items():
-            if term_id not in out:
-                out[term_id] = given.get(name.lower(), "organization")
     return out

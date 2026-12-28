@@ -5,8 +5,9 @@ website draws the page from it (net-gain-studio/includes/class-episode-content.p
 
 The model only says which paragraph of the script is what. Every word of body text is copied from the script by code, so the
 page cannot drift from what was recorded. The script the anchor saved is taken as what was said (operator, 2026-12-28).
-The two things the model writes are a heading for a story that has no link caption, and the sentence that states Net Gain's
-own reporting - and that one is only used when the model can quote the words of the script that show it.
+The two things the model writes are a story's heading, where the link's caption is not itself a headline (a forum thread's
+title, say) or there is no link, and the sentence that states Net Gain's own reporting - and that one is only used when the
+model can quote the words of the script that show it.
 """
 
 import json
@@ -32,11 +33,12 @@ RESPONSE_SCHEMA = {
                 "properties": {
                     "paragraphs": {"type": "array", "items": {"type": "integer"}},
                     "captions": {"type": "array", "items": {"type": "integer"}},
+                    "caption_states_news": {"type": "boolean"},
                     "name": {"type": "string"},
                     "reporting_evidence": {"type": "string"},
                     "reporting_sentence": {"type": "string"},
                 },
-                "required": ["paragraphs", "captions", "name", "reporting_evidence", "reporting_sentence"],
+                "required": ["paragraphs", "captions", "caption_states_news", "name", "reporting_evidence", "reporting_sentence"],
                 "additionalProperties": False,
             },
         },
@@ -52,13 +54,18 @@ RESPONSE_SCHEMA = {
 }
 
 SYSTEM_PROMPT = f"""You are given the numbered paragraphs of a recorded newscast script and its numbered link captions.
-Say which paragraphs make up each part. Do not rewrite anything.
+Say which paragraphs make up each part. Do not rewrite the script.
 
 - greeting: the opening paragraph that greets the listener and lists today's stories.
 - stories: one entry per news story, in order. "paragraphs": its paragraph numbers. "captions": the numbers of the link
-  captions that are about this story (empty if it has none). "name": if it has no caption, a short heading for it in the
-  style of the other captions, stating the news, at most 70 characters, adding nothing the paragraph does not say;
-  otherwise an empty string.
+  captions that are about this story (empty if it has none).
+  "caption_states_news": read its first caption alone, as a stranger would. True only if it tells them what happened: who
+  or what, and what they did or what happened to them. Short and plain is enough: "Cyberattack on Acme School District",
+  "Acme Presses Pause on Gemini", "Acme Acquires Beta" and "Acme's SOFAIR Lab Opens" are all true. False for a reaction or greeting ("Sorry to hear about Acme" says
+  nothing happened), a question, a discussion thread's title, a slogan, a company or product name on its own, a vague label
+  ("Acme screen time update"), or when there is no caption.
+  "name": your own heading for the story, always written: it states the news, at most 70 characters, in the style of a
+  good caption, adding nothing the paragraphs do not say.
 - markets / markets_captions: the paragraphs about stock market movement and the Net Gain Edtech Index, and any captions
   that belong to them.
 - watch / watch_captions: the "what to watch" paragraphs and their captions.
@@ -180,7 +187,9 @@ def assemble(plan, paragraphs, links):
     for story in plan["stories"]:
         text = text_of(story["paragraphs"])
         own = [n for n in story.get("captions") or [] if 1 <= n <= len(links)]
-        name = links[own[0] - 1][0] if own else " ".join((story.get("name") or "").split())
+        written = " ".join((story.get("name") or "").split())
+        caption = links[own[0] - 1][0] if own else ""
+        name = caption if caption and story.get("caption_states_news", True) else written or caption
         if not name:
             raise ValueError("a story has neither a caption nor a heading")
         stories.append({"name": name, "text": text, "urls": urls_of(own), "reporting": reporting_line(story, text)})

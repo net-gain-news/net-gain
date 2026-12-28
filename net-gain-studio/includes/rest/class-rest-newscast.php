@@ -21,11 +21,6 @@ class Net_Gain_REST_Newscast {
 			'callback'            => array( $this, 'report' ),
 			'permission_callback' => $permission,
 		) );
-		register_rest_route( 'net-gain/v1', '/episodes/(?P<id>\d+)/tag-kinds', array(
-			'methods'             => 'POST',
-			'callback'            => array( $this, 'tag_kinds' ),
-			'permission_callback' => $permission,
-		) );
 	}
 
 	/**
@@ -61,19 +56,6 @@ class Net_Gain_REST_Newscast {
 			delete_post_meta( $episode_id, Net_Gain_Newscast_Fields::PUSHES );
 		}
 		return rest_ensure_response( array( 'pending' => $pushes ) );
-	}
-
-	public function tag_kinds( WP_REST_Request $request ) {
-		$episode_id = (int) $request['id'];
-		$taxonomy   = Net_Gain_Show_Tags::taxonomy( wp_get_post_parent_id( $episode_id ) );
-		$kinds      = Net_Gain_Entities::kinds();
-		foreach ( (array) $request->get_param( 'kinds' ) as $term_id => $kind ) {
-			if ( isset( $kinds[ $kind ] ) && term_exists( (int) $term_id, $taxonomy ) ) {
-				update_term_meta( (int) $term_id, Net_Gain_Show_Tags::KIND, $kind );
-			}
-		}
-		Net_Gain_Show_Tags::write_entities( $episode_id );
-		return rest_ensure_response( array( 'ok' => true ) );
 	}
 
 	/** Every newscast of a show with changes still to be sent, for the tick context. */

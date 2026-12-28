@@ -2329,9 +2329,6 @@ def _push_update(wp, client, captivate, linkedin_client, config, show, episode_i
             meta["ng_linkedin_post_urn"],
             newscast_updates.commentary_from_plain(meta.get("ng_linkedin_text", ""), (show.get("linkedin") or {}).get("sponsor")),
         )
-    elif destination == "tags":
-        wp.set_tag_kinds(episode_id, newscast_updates.tag_kinds(
-            wp, lambda **kwargs: anthropic_generate(client, **kwargs), show, episode_id, fields))
     else:
         raise RuntimeError(f"Unknown destination {destination!r}.")
 

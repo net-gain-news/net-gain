@@ -131,15 +131,20 @@ class Net_Gain_Newscast_Page {
 			}
 		}
 
-		// WordPress's own tag box posts tax_input[taxonomy] as a comma-separated line.
-		$taxonomy = Net_Gain_Show_Tags::taxonomy( wp_get_post_parent_id( $episode_id ) );
-		$tags     = (array) self::part( $post, 'tax_input' );
-		$stamp    = isset( $post['tags_stamp'] ) && is_string( $post['tags_stamp'] ) ? $post['tags_stamp'] : '';
-		if ( isset( $tags[ $taxonomy ] ) && '' !== $stamp ) {
-			$names = array_map( 'sanitize_text_field', Net_Gain_Newscast_Fields::tags_from_line( $tags[ $taxonomy ] ) );
-			if ( self::tags_stamp( $names ) !== $stamp ) {
-				$out['tags'] = $names;
-			}
+		// Four of WordPress's tag boxes, one per type. Each posts its names as a comma-separated line, with the line it
+		// was opened with beside it.
+		$now = (array) self::part( $post, 'ng_tags' );
+		$was = (array) self::part( $post, 'ng_tags_was' );
+		if ( $now && $was ) {
+			$lists = function ( array $lines ) {
+				$out = array();
+				foreach ( array_keys( Net_Gain_Entities::kinds() ) as $kind ) {
+					$line         = isset( $lines[ $kind ] ) && is_string( $lines[ $kind ] ) ? $lines[ $kind ] : '';
+					$out[ $kind ] = array_map( 'sanitize_text_field', Net_Gain_Newscast_Fields::tags_from_line( $line ) );
+				}
+				return $out;
+			};
+			$out['tags'] = Net_Gain_Show_Tags::tag_changes( $lists( $was ), $lists( $now ) );
 		}
 		return $out;
 	}
@@ -166,8 +171,14 @@ class Net_Gain_Newscast_Page {
 		if ( $changes['clips'] && Net_Gain_Newscast_Fields::apply_clips( $episode_id, $changes['clips'], $user_id ) ) {
 			$saved[] = 'clips';
 		}
-		if ( null !== $changes['tags'] && Net_Gain_Show_Tags::set_from_editor( $episode_id, $changes['tags'], $user_id ) ) {
-			$saved[] = 'tags';
+		if ( null !== $changes['tags'] ) {
+			$tagged = Net_Gain_Show_Tags::set_from_editor( $episode_id, $changes['tags'], $user_id );
+			if ( $tagged['changed'] ) {
+				$saved[] = 'tags';
+			}
+			foreach ( $tagged['kept'] as $name => $kind ) {
+				$errors[] = $name . ' was added, and stays under ' . Net_Gain_Entities::kinds()[ $kind ][1] . ', its existing type. To change that, move it to another list and save again.';
+			}
 		}
 
 		// Uploaded pictures.
@@ -249,12 +260,6 @@ class Net_Gain_Newscast_Page {
 	}
 
 	/* ------------------------------------------------------------------ rendering helpers */
-
-	private static function tags_stamp( array $names ) {
-		$names = array_map( function ( $n ) { return html_entity_decode( (string) $n, ENT_QUOTES, 'UTF-8' ); }, $names );
-		sort( $names );
-		return md5( implode( "\n", $names ) );
-	}
 
 	private static function box_open( $title, $class = '' ) {
 		echo '<div class="postbox ' . esc_attr( $class ) . '"><div class="postbox-header"><h2 class="hndle">' . esc_html( $title ) . '</h2></div><div class="inside">';
@@ -610,21 +615,25 @@ class Net_Gain_Newscast_Page {
 		if ( ! taxonomy_exists( $taxonomy ) ) {
 			return;
 		}
-		require_once ABSPATH . 'wp-admin/includes/meta-boxes.php';
+		$kinds = Net_Gain_Entities::kinds();
+		$lists = array_fill_keys( array_keys( $kinds ), array() );
+		$terms = wp_get_object_terms( $post->ID, $taxonomy );
+		foreach ( is_wp_error( $terms ) ? array() : $terms as $term ) {
+			$kind = (string) get_term_meta( $term->term_id, Net_Gain_Show_Tags::KIND, true );
+			$lists[ isset( $kinds[ $kind ] ) ? $kind : 'organization' ][] = Net_Gain_Newscast_Fields::tag_for_box( html_entity_decode( $term->name, ENT_QUOTES, 'UTF-8' ) );
+		}
 		self::box_open( 'Tags' );
-		$whole = function ( $line, $of ) use ( $post, $taxonomy ) {
-			if ( $of !== $taxonomy ) {
-				return $line;
-			}
-			$names = wp_get_object_terms( $post->ID, $taxonomy, array( 'fields' => 'names' ) );
-			$names = array_map( function ( $n ) { return Net_Gain_Newscast_Fields::tag_for_box( html_entity_decode( $n, ENT_QUOTES, 'UTF-8' ) ); }, (array) $names );
-			return esc_attr( implode( ',', $names ) );
-		};
-		add_filter( 'terms_to_edit', $whole, 10, 2 );
-		post_tags_meta_box( $post, array( 'title' => 'Tags', 'args' => array( 'taxonomy' => $taxonomy ) ) );
-		remove_filter( 'terms_to_edit', $whole, 10 );
-		$names = wp_get_object_terms( $post->ID, $taxonomy, array( 'fields' => 'names' ) );
-		echo '<input type="hidden" name="tags_stamp" value="' . esc_attr( self::tags_stamp( is_wp_error( $names ) ? array() : $names ) ) . '">';
+		echo '<p class="ng-hint">To change a tag\'s type, remove it from one list and add it to another. The type belongs to the tag, so the change applies to every newscast that uses it. A new tag takes the type of the list you add it to.</p>';
+		foreach ( $kinds as $kind => $label ) {
+			$id   = 'ng-tags-' . $kind;
+			$line = implode( ',', $lists[ $kind ] );
+			echo '<div class="ng-kind"><h3>' . esc_html( $label[1] ) . '</h3><div class="tagsdiv" id="' . esc_attr( $id ) . '"><div class="jaxtag">'
+				. '<div class="nojs-tags hide-if-js"><textarea name="ng_tags[' . esc_attr( $kind ) . ']" rows="3" class="the-tags" aria-label="' . esc_attr( $label[1] ) . '">' . esc_textarea( $line ) . '</textarea></div>'
+				. '<div class="ajaxtag hide-if-no-js"><input type="text" data-wp-taxonomy="' . esc_attr( $taxonomy ) . '" id="new-tag-' . esc_attr( $id ) . '" class="newtag form-input-tip" size="24" autocomplete="off" value="" aria-label="' . esc_attr( 'Add to ' . $label[1] ) . '"> '
+				. '<input type="button" class="button tagadd" value="Add"></div>'
+				. '</div><ul class="tagchecklist" role="list"></ul></div>'
+				. '<input type="hidden" name="ng_tags_was[' . esc_attr( $kind ) . ']" value="' . esc_attr( $line ) . '"></div>';
+		}
 		if ( current_user_can( 'edit_ng_shows' ) ) {
 			echo '<p><a href="' . esc_url( admin_url( 'edit-tags.php?taxonomy=' . $taxonomy . '&post_type=podcast' ) ) . '">Rename or delete tags for the whole show</a></p>';
 		}
@@ -750,7 +759,8 @@ class Net_Gain_Newscast_Page {
 		.ng-dot{width:9px;height:9px;border-radius:50%;background:#c3c4c7;flex:none}.ng-ok{background:#00a32a}.ng-bad{background:#d63638}.ng-warn{background:#dba617}
 		.ng-pub-note{margin:0 0 4px 17px}
 		.ng-side audio{width:100%}.ng-file{word-break:break-all}
-		.ng-old textarea{width:100%}.ng-run{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.ng-run-form{display:inline}
+		.ng-old textarea{width:100%}
+		.ng-kind{border-top:1px solid #dcdcde;padding:6px 0 2px}.ng-kind h3{margin:4px 0 6px;font-size:13px}.ng-run{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.ng-run-form{display:inline}
 		.ng-script summary{cursor:pointer;padding:10px 12px;font-weight:600}.ng-script pre{white-space:pre-wrap;font-family:inherit;margin:0}
 		</style>
 		<?php
@@ -793,7 +803,14 @@ class Net_Gain_Newscast_Page {
 			form.addEventListener('input', function (e) { if (!e.target.classList.contains('ng-tr')) dirty = true; count(); });
 			count();
 			var submitting = false;
-			form.addEventListener('submit', function () { submitting = true; });
+			form.addEventListener('submit', function () {
+				submitting = true;
+				if (window.tagBox && window.jQuery) {
+					window.jQuery(form).find('.tagsdiv').each(function () {
+						if (window.jQuery(this).find('input.newtag').val()) window.tagBox.flushTags(this, false, 1);
+					});
+				}
+			});
 			window.addEventListener('beforeunload', function (e) { if (dirty && !submitting) { e.preventDefault(); e.returnValue = ''; } });
 			function tagBoxes() { if (window.tagBox) window.tagBox.init(); }
 			if (window.jQuery) window.jQuery(tagBoxes); else window.addEventListener('load', tagBoxes);

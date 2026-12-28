@@ -68,6 +68,13 @@ class PageContentTests(unittest.TestCase):
             story = {"reporting_evidence": evidence, "reporting_sentence": "We asked."}
             self.assertEqual(page_content.reporting_line(story, text), "")
 
+    def test_a_heading_written_for_a_thread_title_replaces_the_caption(self):
+        answer = plan()
+        answer["stories"][0].update(name="Alpha raises ten million dollars", caption_states_news=False)
+        content = page_content.build_page_content(lambda **kw: json.dumps(answer), SCRIPT)
+        self.assertEqual(content["stories"][0]["name"], "Alpha raises ten million dollars")
+        self.assertEqual(content["stories"][0]["urls"], ["https://a.example/x"])
+
     def test_an_unanswered_request_in_the_newscasts_own_voice_counts(self):
         text = "Beta cut staff. The company did not respond to a request for acknowledgement or comment."
         story = {"reporting_evidence": "The company did not respond to a request for acknowledgement or comment.",

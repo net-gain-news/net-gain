@@ -70,6 +70,11 @@ check( 'show notes become plain text', false !== strpos( $text, "**Net Gain**: a
 $back = $F::text_to_notes( $text );
 check( 'and go back to paragraphs, bold and links', 3 === substr_count( $back, '<p>' ) && false !== strpos( $back, '<strong>Net Gain</strong>: a &amp; b.' ) && false !== strpos( $back, '<a href="https://netgain.news/edtech/">the page</a>' ) && false !== strpos( $back, '<a href="https://x.example/a" rel="nofollow">https://x.example/a</a>' ) );
 check( 'a tag name containing a comma survives the tag box', array( 'Schools, Health and Libraries', 'AI' ) === $F::tags_from_line( $F::tag_for_box( 'Schools, Health and Libraries' ) . ',AI' ) );
+$T = 'Net_Gain_Show_Tags';
+$was = array( 'company' => array( 'Chegg', 'Google' ), 'topic' => array( 'AI policy' ) );
+check( 'four unchanged lists are no change', null === $T::tag_changes( $was, array( 'company' => array( 'Google', 'Chegg' ), 'topic' => array( 'AI policy' ) ) ) );
+check( 'a tag moved to another list changes type, nothing else', array( 'add' => array(), 'remove' => array(), 'retype' => array( 'Google' => 'organization' ) ) === $T::tag_changes( $was, array( 'company' => array( 'Chegg' ), 'organization' => array( 'Google' ), 'topic' => array( 'AI policy' ) ) ) );
+check( 'adding and removing are only what was added and removed', array( 'add' => array( 'Ohio' => 'place' ), 'remove' => array( 'Chegg' ), 'retype' => array() ) === $T::tag_changes( $was, array( 'company' => array( 'Google' ), 'place' => array( 'Ohio' ), 'topic' => array( 'AI policy' ) ) ) );
 check( 'tags split on commas, trimmed and unique', array( 'AI', 'Chegg' ) === $F::tags_from_line( ' AI, Chegg ,, AI' ) );
 
 $q = $F::queue( array(), 'youtube', 'title', 100 );

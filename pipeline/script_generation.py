@@ -116,6 +116,8 @@ def build_system_prompt(guidelines_text, show_name, snapshot_label):
         "- You are drafting from published sources and have contacted nobody. Never write that this show, \"we\" or "
         "\"I\" asked, contacted, heard from, received or confirmed anything, or that anyone did not respond to us. When "
         "reporting that a source sought comment or got no reply, name the outlet that did.\n"
+        "- In the list of story links after the script, write each story's caption yourself as a short headline that "
+        "states the news. Never use the source's own page title, forum thread title or social post as a caption.\n"
         "- Output only the finished script text - no preamble, no notes to the "
         "editor, no commentary about your process."
     )

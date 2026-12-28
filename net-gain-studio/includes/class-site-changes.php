@@ -15,6 +15,7 @@ class Net_Gain_Site_Changes {
 
 	public static function register() {
 		add_action( 'save_post_page', array( __CLASS__, 'touch' ) );
+		add_action( 'profile_update', array( __CLASS__, 'touch' ) );   // an anchor's bio page
 		add_action( 'save_post_podcast', array( __CLASS__, 'touch' ) );
 		add_action( 'added_post_meta', array( __CLASS__, 'meta' ), 10, 3 );
 		add_action( 'updated_post_meta', array( __CLASS__, 'meta' ), 10, 3 );

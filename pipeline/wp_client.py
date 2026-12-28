@@ -205,9 +205,6 @@ class WPClient:
             json={"destination": destination, "seq": seq, "ok": ok, "error": error},
         )
 
-    def set_tag_kinds(self, episode_id, kinds):
-        return self._request("POST", f"/wp-json/net-gain/v1/episodes/{episode_id}/tag-kinds", json={"kinds": kinds})
-
     def publish_website(self, episode_id):
         return self._request("POST", f"/wp-json/net-gain/v1/episodes/{episode_id}/publish-website")
 

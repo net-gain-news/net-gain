@@ -78,7 +78,23 @@ class Net_Gain_Show_Tags {
 				)
 			);
 			add_action( $taxonomy . '_edit_form_fields', array( __CLASS__, 'kind_field' ) );
+			add_filter( 'manage_edit-' . $taxonomy . '_columns', array( __CLASS__, 'columns' ) );
+			add_filter( 'manage_' . $taxonomy . '_custom_column', array( __CLASS__, 'column' ), 10, 3 );
 		}
+	}
+
+	public static function columns( $columns ) {
+		$columns['ng_kind'] = 'Type';
+		return $columns;
+	}
+
+	public static function column( $out, $column, $term_id ) {
+		if ( 'ng_kind' !== $column ) {
+			return $out;
+		}
+		$kinds = Net_Gain_Entities::kinds();
+		$kind  = (string) get_term_meta( $term_id, self::KIND, true );
+		return isset( $kinds[ $kind ] ) ? esc_html( $kinds[ $kind ][0] ) : '';
 	}
 
 	public static function kind_field( $term ) {
@@ -113,8 +129,10 @@ class Net_Gain_Show_Tags {
 		if ( ! $podcast_id || ! taxonomy_exists( $taxonomy ) ) {
 			return false;
 		}
-		$ids = array();
-		foreach ( Net_Gain_Entities::clean_tags( get_post_meta( $episode_id, 'ng_entities', true ) ) as $tag ) {
+		$ids     = array();
+		$tags    = Net_Gain_Entities::clean_tags( get_post_meta( $episode_id, 'ng_entities', true ) );
+		$retyped = false;
+		foreach ( $tags as $i => $tag ) {
 			$term = get_term_by( 'slug', $tag['slug'], $taxonomy );
 			if ( ! $term ) {
 				$made = wp_insert_term( wp_slash( $tag['name'] ), $taxonomy, array( 'slug' => $tag['slug'] ) );
@@ -127,10 +145,21 @@ class Net_Gain_Show_Tags {
 				update_term_meta( $term_id, self::LEVEL, $tag['level'] );
 			} else {
 				$term_id = (int) $term->term_id;
+				$has     = (string) get_term_meta( $term_id, self::KIND, true );
+				if ( '' !== $has && $has !== $tag['kind'] ) {
+					$tags[ $i ]['kind'] = $has;    // the type belongs to the tag, so the one it already has wins
+					$retyped            = true;
+				}
 			}
 			$ids[] = $term_id;
 		}
 		wp_set_object_terms( $podcast_id, $ids, $taxonomy, false );
+		if ( $retyped ) {
+			$was           = self::$syncing;
+			self::$syncing = true;
+			update_post_meta( $episode_id, 'ng_entities', wp_slash( $tags ) );
+			self::$syncing = $was;
+		}
 		return true;
 	}
 
@@ -183,38 +212,135 @@ class Net_Gain_Show_Tags {
 		Net_Gain_Entities::flush();
 	}
 
-	/** An editor's tag box: the names they left in it. Returns true when the newscast's tags changed. */
-	public static function set_from_editor( $episode_id, array $names, $user_id ) {
+	private static function low( $name ) {
+		$name = trim( (string) $name );
+		return function_exists( 'mb_strtolower' ) ? mb_strtolower( $name, 'UTF-8' ) : strtolower( $name );
+	}
+
+	/**
+	 * Pure: what an editor did in the four lists, from what each list held when the screen was opened and what it holds now
+	 * (both: kind => names). Null when nothing was done. A tag left in the lists but now in a different one has changed type.
+	 */
+	public static function tag_changes( array $was, array $now ) {
+		$old = array();
+		foreach ( $was as $kind => $names ) {
+			foreach ( $names as $name ) {
+				$old[ self::low( $name ) ] = array( $name, $kind );
+			}
+		}
+		$new = array();
+		foreach ( $now as $kind => $names ) {
+			foreach ( $names as $name ) {
+				$new[ self::low( $name ) ]['name']    = $name;
+				$new[ self::low( $name ) ]['kinds'][] = $kind;
+			}
+		}
+		$out = array( 'add' => array(), 'remove' => array(), 'retype' => array() );
+		foreach ( $new as $key => $tag ) {
+			if ( ! isset( $old[ $key ] ) ) {
+				$out['add'][ $tag['name'] ] = $tag['kinds'][0];
+				continue;
+			}
+			$moved = array_values( array_diff( $tag['kinds'], array( $old[ $key ][1] ) ) );
+			if ( $moved ) {
+				$out['retype'][ $old[ $key ][0] ] = $moved[0];
+			}
+		}
+		foreach ( $old as $key => $tag ) {
+			if ( ! isset( $new[ $key ] ) ) {
+				$out['remove'][] = $tag[0];
+			}
+		}
+		return $out['add'] || $out['remove'] || $out['retype'] ? $out : null;
+	}
+
+	/** A tag's type belongs to the tag: change it on the tag and in the stored list of every newscast that uses it. */
+	public static function retype( $term, $kind ) {
+		if ( ! isset( Net_Gain_Entities::kinds()[ $kind ] ) ) {
+			return;
+		}
+		update_term_meta( $term->term_id, self::KIND, $kind );
+		foreach ( self::episodes_with_term( $term->term_id, $term->taxonomy ) as $episode_id ) {
+			$tags = Net_Gain_Entities::clean_tags( get_post_meta( $episode_id, 'ng_entities', true ) );
+			foreach ( $tags as &$tag ) {
+				if ( $tag['slug'] === $term->slug ) {
+					$tag['kind'] = $kind;
+					if ( 'place' !== $kind ) {
+						$tag['parent'] = '';
+						$tag['level']  = '';
+					}
+				}
+			}
+			unset( $tag );
+			self::$syncing = true;
+			update_post_meta( $episode_id, 'ng_entities', wp_slash( $tags ) );
+			self::$syncing = false;
+		}
+		Net_Gain_Entities::flush();
+		Net_Gain_Site_Changes::touch();
+	}
+
+	/**
+	 * Applies tag_changes() to one newscast. Only the tags named are touched. Returns 'changed' (bool) and 'kept'
+	 * (name => kind) for tags added under one list that already exist under another: they keep their type.
+	 */
+	public static function set_from_editor( $episode_id, array $changes, $user_id ) {
+		$result     = array( 'changed' => false, 'kept' => array() );
 		$podcast_id = (int) get_post_meta( $episode_id, 'ng_website_post_id', true );
 		$taxonomy   = self::taxonomy( wp_get_post_parent_id( $episode_id ) );
 		if ( ! $podcast_id || ! taxonomy_exists( $taxonomy ) ) {
-			return false;
+			return $result;
 		}
 		$before = wp_get_object_terms( $podcast_id, $taxonomy, array( 'fields' => 'names' ) );
-		$fresh  = array();
-		foreach ( $names as $name ) {
-			if ( ! term_exists( $name, $taxonomy ) ) {
-				$fresh[] = $name;
-			}
-		}
-		wp_set_object_terms( $podcast_id, $names, $taxonomy, false );
-		// A tag nobody has used before needs a type; the background job works it out.
-		foreach ( $fresh as $name ) {
+
+		foreach ( $changes['remove'] as $name ) {
 			$term = get_term_by( 'name', $name, $taxonomy );
 			if ( $term ) {
-				Net_Gain_Newscast_Fields::queue_tag_kind( $episode_id, (int) $term->term_id, $name );
+				wp_remove_object_terms( $podcast_id, (int) $term->term_id, $taxonomy );
 			}
 		}
+		foreach ( $changes['add'] as $name => $kind ) {
+			$name = (string) $name;    // a name like 2026 arrives as a number
+			$term = get_term_by( 'name', $name, $taxonomy );
+			if ( $term ) {
+				$has = (string) get_term_meta( $term->term_id, self::KIND, true );
+				if ( '' !== $has && $has !== $kind ) {
+					$result['kept'][ $name ] = $has;
+				}
+				$term_id = (int) $term->term_id;
+			} else {
+				$made = wp_insert_term( wp_slash( (string) $name ), $taxonomy );
+				if ( is_wp_error( $made ) ) {
+					continue;
+				}
+				$term_id = (int) $made['term_id'];
+				update_term_meta( $term_id, self::KIND, $kind );
+			}
+			wp_set_object_terms( $podcast_id, array( $term_id ), $taxonomy, true );
+		}
+
 		$after = wp_get_object_terms( $podcast_id, $taxonomy, array( 'fields' => 'names' ) );
 		sort( $before );
 		sort( $after );
-		if ( $before === $after ) {
-			return false;
+		$history = array();
+		if ( $before !== $after ) {
+			self::write_entities( $episode_id );
+			Net_Gain_Newscast_Fields::mark_edited( $episode_id, array( 'tags' ) );
+			$history['tags'] = implode( ', ', $before );
 		}
-		self::write_entities( $episode_id );
-		Net_Gain_Newscast_Fields::remember( $episode_id, array( 'tags' => implode( ', ', $before ) ), $user_id );
-		Net_Gain_Newscast_Fields::mark_edited( $episode_id, array( 'tags' ) );
-		return true;
+		foreach ( $changes['retype'] as $name => $kind ) {
+			$name = (string) $name;    // a name like 2026 arrives as a number
+			$term = get_term_by( 'name', $name, $taxonomy );
+			if ( $term && get_term_meta( $term->term_id, self::KIND, true ) !== $kind ) {
+				$history[ 'type of ' . $name ] = (string) get_term_meta( $term->term_id, self::KIND, true );
+				self::retype( $term, $kind );
+			}
+		}
+		if ( $history ) {
+			Net_Gain_Newscast_Fields::remember( $episode_id, $history, $user_id );
+			$result['changed'] = true;
+		}
+		return $result;
 	}
 
 	private static function episodes_with_term( $term_id, $taxonomy ) {
