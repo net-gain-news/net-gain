@@ -7,6 +7,9 @@ hyphen (U+2011) between the K and the 12, so it can never be split across two li
 enforced in code, not left to the prompts: anthropic_client.generate() runs every response through
 apply_text_rules(), and every generator prompt also states the rule (K12_PROMPT_RULE).
 
+Retired tickers (operator, 2026-12-28): a company that has been taken private has no ticker, but a model may still write
+its old one. apply_text_rules() removes "($PWSC)", "$PWSC" and a list entry that is only the ticker.
+
 What is deliberately left alone:
   * URLs - an href or link rewritten with a different character would stop working;
   * machine-facing and search-result fields, such as YouTube tags and the AIOSEO title and
@@ -36,10 +39,27 @@ K12_PROMPT_RULE = (
 )
 
 
+RETIRED_TICKERS = {"PWSC": "PowerSchool"}     # symbol: the company, which is now privately held
+
+RETIRED_TICKER_PROMPT_RULE = " ".join(
+    f"{company} is privately held and has no ticker symbol: never write one for it."
+    for company in RETIRED_TICKERS.values()
+)
+
+_SYMBOL = "(?:" + "|".join(RETIRED_TICKERS) + ")"
+_RETIRED = (
+    (re.compile(rf"[ \t\u00a0]*\(\s*(?:(?:NYSE|NASDAQ|Nasdaq)\s*:\s*)?\$?{_SYMBOL}\s*\)"), ""),   # "PowerSchool ($PWSC)"
+    (re.compile(rf'"\$?{_SYMBOL}"\s*,\s*|,\s*"\$?{_SYMBOL}"|"\$?{_SYMBOL}"(?=\s*\])'), ""),   # an entry in a tag list
+    (re.compile(rf"[ \t\u00a0]*\${_SYMBOL}\b"), ""),
+)
+
+
 def apply_text_rules(text):
-    """Return text with every K-12 spelled with the non-breaking hyphen (URLs untouched)."""
+    """Return text with every K-12 spelled with the non-breaking hyphen (URLs untouched) and retired tickers removed."""
     if not text:
         return text
+    for pattern, replacement in _RETIRED:
+        text = pattern.sub(replacement, text)
 
     def replace(match):
         if match.group("url"):

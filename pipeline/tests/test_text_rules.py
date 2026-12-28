@@ -99,5 +99,17 @@ class CardGlyphTests(unittest.TestCase):
         self.assertEqual(cards.tlen(f"K{NB}12", mono), cards.tlen("K-12", mono))
 
 
+
+class RetiredTickerTests(unittest.TestCase):
+    def test_the_ticker_of_a_company_taken_private_is_removed(self):
+        self.assertEqual(apply_text_rules("PowerSchool ($PWSC) cut jobs."), "PowerSchool cut jobs.")
+        self.assertEqual(apply_text_rules("PowerSchool (NYSE: PWSC), and $PWSC."), "PowerSchool, and.")
+        self.assertEqual(json.loads(apply_text_rules('["$PWSC", "Akira", "PWSC"]')), ["Akira"])
+
+    def test_other_tickers_and_addresses_are_left(self):
+        text = "Chegg ($CHGG) at https://a.example/PWSC and formerly traded as PWSC"
+        self.assertEqual(apply_text_rules(text), text)
+
+
 if __name__ == "__main__":
     unittest.main()

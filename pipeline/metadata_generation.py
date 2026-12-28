@@ -22,7 +22,7 @@ import json
 import re
 import logging
 
-from text_rules import K12_PROMPT_RULE, machine_safe
+from text_rules import K12_PROMPT_RULE, RETIRED_TICKER_PROMPT_RULE, machine_safe
 from youtube_copy import tidy_description, youtube_copy_feedback, youtube_copy_problems
 from title_width import (
     DESC_CHARS_TARGET_MAX,
@@ -209,7 +209,8 @@ def build_system_prompt(show_name):
         "captivate_notes, youtube_description, and as its own "
         "entry in youtube_tags - investors commonly search by ticker in a way plain "
         "company names don't capture. Omit this entirely when no public company is "
-        "genuinely discussed; never invent or guess a ticker. Write a ticker directly after the company's own name, "
+        "genuinely discussed; never invent or guess a ticker. " f"{RETIRED_TICKER_PROMPT_RULE} "
+        "Write a ticker directly after the company's own name, "
         "where that company is named (\"Coursera ($COUR)\") - never alone at the end of a sentence or bullet about "
         "something else. A ticker symbol or "
         "company never changes the story order. In aioseo_title never use a ticker, and in "
