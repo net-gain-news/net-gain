@@ -1,8 +1,7 @@
 <?php
 /**
- * admin_post handlers for the Show setup screen. Kept separate from the
- * Captivate connect action (Section 6.1's own "explicit connection action")
- * so the two forms on the edit screen post independently.
+ * admin_post handlers for the Show setup screen and the
+ * YouTube connection, which is its own OAuth round trip.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -13,7 +12,6 @@ class Net_Gain_Admin_Actions {
 
 	public static function register() {
 		add_action( 'admin_post_ng_save_show', array( __CLASS__, 'save_show' ) );
-		add_action( 'admin_post_ng_connect_captivate', array( __CLASS__, 'connect_captivate' ) );
 		add_action( 'admin_post_ng_connect_youtube', array( __CLASS__, 'connect_youtube' ) );
 		add_action( 'admin_post_ng_disconnect_youtube', array( __CLASS__, 'disconnect_youtube' ) );
 		add_action( 'admin_post_ng_save_script_review', array( __CLASS__, 'save_script_review' ) );
@@ -90,6 +88,7 @@ class Net_Gain_Admin_Actions {
 					'page'      => Net_Gain_Admin_Menu::EDIT_SLUG,
 					'show_id'   => $show_id,
 					'ng_notice' => 'saved',
+					'tab'       => sanitize_key( $_POST['ng_tab'] ?? '' ),
 				),
 				admin_url( 'admin.php' )
 			)
@@ -104,8 +103,6 @@ class Net_Gain_Admin_Actions {
 		if ( $is_new ) {
 			update_post_meta( $show_id, 'ng_vertical_id', (int) ( $_POST['ng_vertical_id'] ?? 0 ) );
 		}
-
-		update_post_meta( $show_id, 'ng_custom_domain', sanitize_text_field( wp_unslash( $_POST['ng_custom_domain'] ?? '' ) ) );
 
 		$recording_days = isset( $_POST['ng_recording_days'] ) ? array_map( 'sanitize_key', wp_unslash( (array) $_POST['ng_recording_days'] ) ) : array();
 		update_post_meta( $show_id, 'ng_recording_days', $recording_days );
@@ -123,12 +120,6 @@ class Net_Gain_Admin_Actions {
 
 		foreach ( array( 'ng_frame_square_id', 'ng_frame_16x9_id', 'ng_frame_1200x630_id' ) as $frame_key ) {
 			update_post_meta( $show_id, $frame_key, (int) ( $_POST[ $frame_key ] ?? 0 ) );
-		}
-
-		update_post_meta( $show_id, 'ng_publisher_logo_id', (int) ( $_POST['ng_publisher_logo_id'] ?? 0 ) );
-
-		foreach ( array( 'ng_fallback_square_id', 'ng_fallback_16x9_id', 'ng_fallback_1200x630_id' ) as $fallback_key ) {
-			update_post_meta( $show_id, $fallback_key, (int) ( $_POST[ $fallback_key ] ?? 0 ) );
 		}
 
 		$posted_mode = $_POST['ng_image_mode'] ?? '';
@@ -199,32 +190,17 @@ class Net_Gain_Admin_Actions {
 		update_post_meta( $show_id, 'ng_linkedin_sponsor_line', Net_Gain_LinkedIn_Settings::sanitize_sponsor_line( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_line'] ?? '' ) ) ) );
 		update_post_meta( $show_id, 'ng_linkedin_sponsor_name', Net_Gain_LinkedIn_Settings::sanitize_sponsor_name( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_name'] ?? '' ) ) ) );
 		update_post_meta( $show_id, 'ng_linkedin_sponsor_page_id', Net_Gain_LinkedIn_Settings::sanitize_page_id( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_page_id'] ?? '' ) ) ) );
-	}
 
-	public static function connect_captivate() {
-		if ( ! current_user_can( Net_Gain_Admin_Menu::CAPABILITY ) ) {
-			wp_die( 'You do not have permission to do this.' );
-		}
-		check_admin_referer( 'ng_connect_captivate', 'ng_connect_captivate_nonce' );
-
-		$show_id = isset( $_POST['show_id'] ) ? (int) $_POST['show_id'] : 0;
-		if ( ! $show_id || Net_Gain_CPT_Show::POST_TYPE !== get_post_type( $show_id ) ) {
-			wp_die( 'Show not found.' );
+		if ( isset( $_POST['ng_captivate_show_id'] ) ) {
+			update_post_meta( $show_id, 'ng_captivate_show_id', sanitize_text_field( wp_unslash( $_POST['ng_captivate_show_id'] ) ) );
 		}
 
-		update_post_meta( $show_id, 'ng_captivate_show_id', sanitize_text_field( wp_unslash( $_POST['ng_captivate_show_id'] ?? '' ) ) );
-
-		wp_safe_redirect(
-			add_query_arg(
-				array(
-					'page'      => Net_Gain_Admin_Menu::EDIT_SLUG,
-					'show_id'   => $show_id,
-					'ng_notice' => 'captivate_connected',
-				),
-				admin_url( 'admin.php' )
-			)
+		Net_Gain_Show_Site::save(
+			$show_id,
+			isset( $_POST['ng_site'] ) && is_array( $_POST['ng_site'] ) ? wp_unslash( $_POST['ng_site'] ) : array(), // phpcs:ignore WordPress.Security -- cleaned field by field
+			isset( $_POST[ Net_Gain_Show_Site::LOGO ] ) ? (int) $_POST[ Net_Gain_Show_Site::LOGO ] : null
 		);
-		exit;
+		Net_Gain_Site_Changes::touch();   // the sponsor and listen links are on visitors' pages
 	}
 
 	/**

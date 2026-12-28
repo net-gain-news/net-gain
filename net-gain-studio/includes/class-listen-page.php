@@ -429,9 +429,10 @@ class Net_Gain_Listen_Page {
 	/** One signup form. $which makes the field ids unique when the form appears twice. */
 	public static function form_html( array $copy, $which ) {
 		$id = 'ngl-email-' . sanitize_key( $which );
+		list( $form_id, $form_uid ) = class_exists( 'Net_Gain_Show_Site' ) ? Net_Gain_Show_Site::form( 'signup', self::KIT_FORM, self::KIT_UID ) : array( self::KIT_FORM, self::KIT_UID );
 		ob_start();
 		?>
-		<form class="ngl-form" action="https://app.kit.com/forms/<?php echo esc_attr( self::KIT_FORM ); ?>/subscriptions" method="post" data-sv-form="<?php echo esc_attr( self::KIT_FORM ); ?>" data-uid="<?php echo esc_attr( self::KIT_UID ); ?>" data-format="inline" data-version="5" data-options="<?php echo esc_attr( wp_json_encode( array( 'settings' => array( 'after_subscribe' => array( 'action' => 'redirect', 'success_message' => '', 'redirect_url' => home_url( '/edtech/welcome/' ) ) ) ) ) ); ?>" data-ngl-form="<?php echo esc_attr( $which ); ?>">
+		<form class="ngl-form" action="https://app.kit.com/forms/<?php echo esc_attr( $form_id ); ?>/subscriptions" method="post" data-sv-form="<?php echo esc_attr( $form_id ); ?>" data-uid="<?php echo esc_attr( $form_uid ); ?>" data-format="inline" data-version="5" data-options="<?php echo esc_attr( wp_json_encode( array( 'settings' => array( 'after_subscribe' => array( 'action' => 'redirect', 'success_message' => '', 'redirect_url' => home_url( '/edtech/welcome/' ) ) ) ) ) ); ?>" data-ngl-form="<?php echo esc_attr( $which ); ?>">
 			<ul data-element="errors" data-group="alert" class="ngl-errors"></ul>
 			<div data-element="fields" class="ngl-fields">
 				<label class="ngl-sr" for="<?php echo esc_attr( $id ); ?>">Email address</label>

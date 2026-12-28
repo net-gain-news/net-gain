@@ -63,7 +63,7 @@ from captivate_client import (
 from config import ConfigError, load_config
 from kit_client import KitClient, KitError
 from linkedin_client import LinkedInClient, LinkedInError
-from image_generation import FALLBACK_META_KEYS, IMAGE_META_KEYS, build_vertex_client, render_images_for_episode
+from image_generation import render_plain_for_episode, IMAGE_META_KEYS, build_vertex_client, render_images_for_episode
 from entities import ensure_entities, news_paragraphs as entities_news_paragraphs
 from metadata_generation import generate_metadata_for_episode
 from notify import notify_failure, send_notice
@@ -241,7 +241,7 @@ def images_due(show, episode):
 
 
 def render_episode_images(wp, client, vertex_client, config, show, episode, pending):
-    """Renders one episode's images (or falls back to the show's static art); never raises."""
+    """Renders one episode's images (or draws a plain one and says so); never raises."""
     episode_id = episode["id"]
     try:
         wp.update_step(episode_id, "images_rendered", "in_progress")
@@ -259,26 +259,20 @@ def render_episode_images(wp, client, vertex_client, config, show, episode, pend
         logger.info("Rendered images for episode %s (%s).", episode_id, show["name"])
     except Exception as exc:
         logger.exception("Image rendering failed for episode %s (%s)", episode_id, show["name"])
-        show_details = wp.get_show(show["id"])
-        show_meta = show_details.get("meta", {})
-        fallback_ids = {spec: show_meta.get(key, 0) for spec, key in FALLBACK_META_KEYS.items()}
-        if all(fallback_ids.values()):
-            wp.update_episode_meta(
-                episode_id, {IMAGE_META_KEYS[spec]: fid for spec, fid in fallback_ids.items()}
-            )
-            wp.update_step(episode_id, "images_rendered", "degraded", note=str(exc)[:500])
-            for action in pending:
-                wp.update_action(show["id"], action["id"], "done")
-            if show_meta.get("ng_image_mode") == "photos":
-                # A generic fallback graphic went out instead of a photo. In photo mode that means the library
-                # needs attention (empty, or nothing suitable for a sensitive story), so say so rather than
-                # let it pass quietly as a "degraded" step nobody is watching.
-                notify_failure(config, show["name"], "images_rendered (used the fallback graphic)", str(exc))
-        else:
+        try:
+            drawn = render_plain_for_episode(wp, show, episode_id)
+        except Exception as plain_exc:
+            logger.exception("The plain picture could not be drawn either for episode %s (%s)", episode_id, show["name"])
             wp.update_step(episode_id, "images_rendered", "failed", note=str(exc)[:500])
             for action in pending:
                 wp.update_action(show["id"], action["id"], "failed")
-            notify_failure(config, show["name"], "images_rendered", str(exc))
+            notify_failure(config, show["name"], "images_rendered", f"{exc} (and no plain picture: {plain_exc})")
+            return
+        wp.update_step(episode_id, "images_rendered", "degraded", note=str(exc)[:500])
+        for action in pending:
+            wp.update_action(show["id"], action["id"], "done")
+        what = "used a plain picture" if drawn else "kept the earlier picture"
+        notify_failure(config, show["name"], f"images_rendered ({what})", str(exc))
 
 
 def process_image_rendering(wp, client, vertex_client, config, show):

@@ -35,19 +35,17 @@ class Net_Gain_Site_Wording {
 		return array(
 			'header'  => array(
 				'title'  => 'Header and menu',
-				'intro'  => 'The top of every page, including the menu that opens on phones. The footer reuses the Newscasts, Topics, About and Contact labels.',
+				'intro'  => 'The top of every page, including the menu that opens on phones. The footer reuses the Newscasts, Topics, About and Contact labels. The index menu label and the Follow button’s address are set on the show.',
 				'fields' => array(
 					'brand_prefix'     => array( 'First words of the show name beside the logo', 'text', 'Net Gain', 'On a show’s pages the header reads these words followed by the rest of the show’s name in colour. The show’s name itself is set on the show.' ),
 					'nav_newscasts'    => array( 'Menu: newscasts', 'text', 'Newscasts', '' ),
 					'nav_topics'       => array( 'Menu: topics', 'text', 'Topics', '' ),
-					'nav_index'        => array( 'Menu: the index', 'text', 'Net Gain Edtech Index', '' ),
 					'nav_advertise'    => array( 'Menu: advertise', 'text', 'Advertise', '' ),
 					'nav_about'        => array( 'Menu: about', 'text', 'About', '' ),
 					'nav_contact'      => array( 'Menu: contact', 'text', 'Contact', '' ),
 					'nav_network'      => array( 'Link back to the company home page', 'text', 'Net Gain News', 'A small triangle is added before it.' ),
 					'follow_button'    => array( 'Follow button', 'text', 'Follow', '' ),
 					'follow_extra'     => array( 'Second word of the Follow button', 'text', 'Show', 'Left off on narrow screens.' ),
-					'follow_url'       => array( 'Follow button address', 'url', 'https://net-gain-edtech.captivate.fm/listen', '' ),
 					'search_show'      => array( 'Search box hint, on a show’s pages', 'text', 'Search {show}', '{show} is replaced by the show’s name.' ),
 					'search_all'       => array( 'Search box hint, everywhere else', 'text', 'Search all shows', '' ),
 					'search_key'       => array( 'Close-search button, on computers', 'text', 'Esc', '' ),
@@ -64,34 +62,6 @@ class Net_Gain_Site_Wording {
 				'fields' => array(
 					'footer_network' => array( 'Line above the footer on a show’s pages', 'text', 'Part of the Net Gain News network', 'An arrow is added after it.' ),
 					'footer_privacy' => array( 'Privacy link', 'text', 'Privacy', '' ),
-				),
-			),
-			'sponsor' => array(
-				'title'  => 'Sponsor strip',
-				'intro'  => 'Shown on the show home page, the newscast list and each episode page. The logo picture is not changed here.',
-				'fields' => array(
-					'sponsor_label'  => array( 'Words before the logo', 'text', 'Brought to you by', '' ),
-					'sponsor_name'   => array( 'Sponsor name', 'text', 'Edsby', 'Describes the logo, and is shown in its place if there is no logo picture.' ),
-					'sponsor_button' => array( 'Sponsor button', 'text', 'Visit Edsby', 'An arrow is added after it.' ),
-					'sponsor_url'    => array( 'Sponsor address', 'url', 'https://www.edsby.com/', 'Where the logo and the button go.' ),
-				),
-			),
-			'apps'    => array(
-				'title'  => 'Podcast app links',
-				'intro'  => 'Used on the home page, the subscribe page and each episode page. The invitation landing page has its own names for these links.',
-				'fields' => array(
-					'apple_name'        => array( 'Apple Podcasts: name', 'text', 'Apple Podcasts', '' ),
-					'apple_url'         => array( 'Apple Podcasts: address', 'url', 'https://podcasts.apple.com/us/podcast/net-gain-edtech/id6821241606', '' ),
-					'spotify_name'      => array( 'Spotify: name', 'text', 'Spotify', '' ),
-					'spotify_url'       => array( 'Spotify: address', 'url', 'https://open.spotify.com/show/4gtuU4Ox1mwAKuVINfXDjT', '' ),
-					'amazon_name'       => array( 'Amazon Music: name', 'text', 'Amazon Music', '' ),
-					'amazon_url'        => array( 'Amazon Music: address', 'url', 'https://net-gain-edtech.captivate.fm/listen', '' ),
-					'overcast_name'     => array( 'Overcast: name', 'text', 'Overcast', '' ),
-					'overcast_url'      => array( 'Overcast: address', 'url', 'https://net-gain-edtech.captivate.fm/listen', '' ),
-					'pocketcasts_name'  => array( 'Pocket Casts: name', 'text', 'Pocket Casts', '' ),
-					'pocketcasts_url'   => array( 'Pocket Casts: address', 'url', 'https://net-gain-edtech.captivate.fm/listen', '' ),
-					'rss_name'          => array( 'RSS feed: name', 'text', 'RSS', '' ),
-					'rss_url'           => array( 'RSS feed: address', 'url', 'https://feeds.captivate.fm/netgain-edtech/', '' ),
 				),
 			),
 			'labels'  => array(
@@ -115,7 +85,7 @@ class Net_Gain_Site_Wording {
 					'signup_title'      => array( 'Heading', 'text', 'Get each day’s briefing in your inbox', '' ),
 					'signup_copy'       => array( 'Sentence under the heading', 'text', 'One email every weekday with the day’s episode and the stories behind it. Unsubscribe any time.', '' ),
 					'signup_done_title' => array( 'After signing up: heading', 'text', 'You\'re on the list', '' ),
-					'signup_done_text'  => array( 'After signing up: sentence', 'text', 'Check your inbox for a confirmation email from Net Gain Edtech. Tomorrow\'s briefing arrives on its own.', '' ),
+					'signup_done_text'  => array( 'After signing up: sentence', 'text', 'Check your inbox for a confirmation email from {show}. Tomorrow\'s briefing arrives on its own.', '{show} is replaced by the show’s name.' ),
 					'signup_fine'       => array( 'Small print', 'text', 'Your email is kept by our mailing-list provider and never sold.', 'Only state what is true of the mailing list.' ),
 					'signup_privacy'    => array( 'Privacy policy link', 'text', 'Privacy policy', '' ),
 				),
@@ -218,7 +188,7 @@ class Net_Gain_Site_Wording {
 					'home_signup_label'     => array( 'Signup: small label', 'text', 'Stay informed', '' ),
 					'home_signup_heading'   => array( 'Signup: heading', 'text', 'Subscribe to Net Gain Edtech.', '' ),
 					'home_signup_text'      => array( 'Signup: sentence under the heading', 'text', 'Get the daily edtech newscast in your podcast player. And email notifications of new episodes Monday through Friday.', '' ),
-					'home_signup_apps'      => array( 'Signup: line with the podcast app links', 'rich', 'Or find us on {apple}, {spotify}, or {rss}.', '{apple}, {spotify} and {rss} become links; their names and addresses are set under Net Gain Studio > Site wording.' ),
+					'home_signup_apps'      => array( 'Signup: line with the podcast app links', 'rich', 'Or find us on {apple}, {spotify}, or {rss}.', '{apple}, {spotify} and {rss} become links; their addresses are set in the show’s settings.' ),
 				),
 			),
 			'edtech'    => array(
@@ -328,7 +298,7 @@ class Net_Gain_Site_Wording {
 			),
 			'subscribe' => array(
 				'title'  => 'Subscribe page wording',
-				'intro'  => 'The podcast app links are set under Net Gain Studio > Site wording. The editor on this screen is not used by this page.',
+				'intro'  => 'The podcast app links are set in the show’s settings. The editor on this screen is not used by this page.',
 				'fields' => array(
 					'subscribe_eyebrow' => array( 'Small label above the headline', 'text', 'Net Gain Edtech Newsletter', '' ),
 					'subscribe_heading' => array( 'Headline', 'text', 'Stay ahead of the edtech market.', '' ),
@@ -526,7 +496,7 @@ class Net_Gain_Site_Wording {
 			<?php if ( isset( $_GET['updated'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification ?>
 				<div class="notice notice-success is-dismissible"><p>Saved.</p></div>
 			<?php endif; ?>
-			<p style="max-width:760px">Wording shared between pages. Wording that belongs to one page is edited on that page (Pages, then the page). Each box shows what the site says now; empty a box and save to go back to the standard wording.</p>
+			<p style="max-width:760px">Wording that reads the same for every show. A show’s sponsor, listening links and signup forms are in the show’s settings. Wording that belongs to one page is edited on that page (Pages, then the page). Each box shows what the site says now; empty a box and save to go back to the standard wording.</p>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 				<?php wp_nonce_field( self::ACTION ); ?>

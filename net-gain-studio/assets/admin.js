@@ -11,7 +11,7 @@
 			var $preview = $picker.find( '.ng-frame-preview' );
 
 			var frame = wp.media( {
-				title: 'Select Frame Image',
+				title: $( this ).data( 'title' ) || 'Select an image',
 				button: { text: 'Use this image' },
 				library: { type: 'image' },
 				multiple: false,
@@ -26,6 +26,40 @@
 
 			frame.open();
 		} );
+
+		// Show settings: tabs over one form. Without this script every panel stays visible.
+		var $show = $( '.ng-edit-show' );
+		if ( $show.length ) {
+			$show.addClass( 'ng-tabbed' );
+			var openTab = function ( tab ) {
+				$show.find( '.ng-tabs .nav-tab' ).removeClass( 'nav-tab-active' ).filter( '[data-tab="' + tab + '"]' ).addClass( 'nav-tab-active' );
+				$show.find( '.ng-panel' ).removeClass( 'is-active' ).filter( '[data-tab="' + tab + '"]' ).addClass( 'is-active' );
+				$( '#ng_tab' ).val( tab );
+				var url = new URL( window.location.href );
+				url.searchParams.set( 'tab', tab );
+				url.searchParams.delete( 'ng_notice' );
+				window.history.replaceState( null, '', url.toString() );
+				$( window ).trigger( 'resize' ); // lets the guidelines editor measure itself once it is on screen
+			};
+			$show.on( 'click', '.ng-tabs .nav-tab', function ( e ) {
+				e.preventDefault();
+				openTab( $( this ).data( 'tab' ) );
+			} );
+			// A field the browser rejects on Save may be on another tab or folded away: bring it into view.
+			$show.find( 'input, select, textarea' ).on( 'invalid', function () {
+				openTab( $( this ).closest( '.ng-panel' ).data( 'tab' ) );
+				$( this ).parents( 'details' ).prop( 'open', true );
+			} );
+			// Settings that apply only to some picture sources.
+			var showForMode = function () {
+				var mode = $( '#ng_image_mode' ).val();
+				$show.find( '[data-ng-mode]' ).each( function () {
+					$( this ).toggle( $( this ).data( 'ng-mode' ).split( ' ' ).indexOf( mode ) !== -1 );
+				} );
+			};
+			$( '#ng_image_mode' ).on( 'change', showForMode );
+			showForMode();
+		}
 
 		// Publish time/timezone fields only make sense in scheduled mode.
 		$( '.ng-publish-mode' ).on( 'change', function () {

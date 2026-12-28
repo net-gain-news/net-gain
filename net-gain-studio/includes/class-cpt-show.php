@@ -103,7 +103,6 @@ class Net_Gain_CPT_Show {
 	private static function field_definitions() {
 		return array(
 			'ng_vertical_id'         => array( 'type' => 'integer', 'default' => 0 ),
-			'ng_custom_domain'       => array( 'type' => 'string', 'default' => '' ),
 			'ng_recording_days'      => array(
 				'type'       => 'array',
 				'default'    => array(),
@@ -123,14 +122,6 @@ class Net_Gain_CPT_Show {
 			'ng_frame_square_id'     => array( 'type' => 'integer', 'default' => 0 ),
 			'ng_frame_16x9_id'       => array( 'type' => 'integer', 'default' => 0 ),
 			'ng_frame_1200x630_id'   => array( 'type' => 'integer', 'default' => 0 ),
-			// The Net Gain News publisher logo for news structured data (rectangular, at most 60 px tall; see includes/class-news-schema.php).
-			'ng_publisher_logo_id'   => array( 'type' => 'integer', 'default' => 0 ),
-			// Pre-rendered, finished images (already run through all three frames/formats) -
-			// used automatically if AI image generation fails (Spec Section 7's required
-			// graceful fallback). Not re-composited at fallback time, just copied as-is.
-			'ng_fallback_square_id'    => array( 'type' => 'integer', 'default' => 0 ),
-			'ng_fallback_16x9_id'      => array( 'type' => 'integer', 'default' => 0 ),
-			'ng_fallback_1200x630_id'  => array( 'type' => 'integer', 'default' => 0 ),
 			// Optional per-show duotone treatment (Spec Section 7) - applied to the AI base
 			// image before per-format cropping/frame compositing. Only the two colors vary
 			// per show; the blend algorithm itself (contrast/brightness/opacities) is fixed

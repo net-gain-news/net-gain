@@ -58,11 +58,8 @@ OUTPUT_SPECS = {
     "1200x630": {"width": 1200, "height": 630,  "format": "WEBP", "mime": "image/webp", "max_bytes": None},
 }
 FRAME_META_KEYS = {"square": "ng_frame_square_id", "16x9": "ng_frame_16x9_id", "1200x630": "ng_frame_1200x630_id"}
-FALLBACK_META_KEYS = {
-    "square": "ng_fallback_square_id",
-    "16x9": "ng_fallback_16x9_id",
-    "1200x630": "ng_fallback_1200x630_id",
-}
+# The plain picture used when a real one cannot be made: these stand in for a show with no colours of its own.
+PLAIN_DARK, PLAIN_LIGHT, PLAIN_MIX = "#22293a", "#7193b8", 0.3
 CARD_TEMPLATE_META_KEY = "ng_card_template"        # episode meta: which card the episode was drawn with
 CARD_LAST_META_KEY = "ng_card_last_template"       # show meta: the template the rotation used most recently
 IMAGE_MODE_META_KEY = "ng_image_mode"              # show meta: "ai" (default) or "cards"
@@ -148,6 +145,43 @@ def card_index_from_snapshot(show_meta, episode_date):
         if c.get("ticker") and c.get("day_change_percent") is not None
     ]
     return {"pct": snapshot["daily_change_percent"], "ytd": snapshot.get("ytd_change_percent"), "moves": moves}
+
+
+def plain_colour(show_meta):
+    """A flat colour between the show's two picture colours, nearer the dark one."""
+    def rgb(value, default):
+        text = str(value or "").lstrip("#")
+        text = text if len(text) == 6 and all(c in "0123456789abcdefABCDEF" for c in text) else default.lstrip("#")
+        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+    dark = rgb(show_meta.get("ng_duotone_shadow_color"), PLAIN_DARK)
+    light = rgb(show_meta.get("ng_duotone_highlight_color"), PLAIN_LIGHT)
+    return tuple(round(d + (l - d) * PLAIN_MIX) for d, l in zip(dark, light))
+
+
+def render_plain_for_episode(wp, show, episode_id):
+    """
+    For when a picture cannot be made: the show's own frame around a flat panel of its colours. Nothing has to be
+    uploaded in advance and it follows a new frame or colour by itself. Only sizes the episode does not have yet are
+    drawn, so a failed re-render never replaces a good picture. Returns the sizes drawn.
+    """
+    episode = wp.get_episode(episode_id)
+    meta = episode.get("meta", {})
+    missing = [(spec, output) for spec, output in OUTPUT_SPECS.items() if not meta.get(IMAGE_META_KEYS[spec])]
+    if not missing:
+        return []
+    show_meta = wp.get_show(show["id"]).get("meta", {})
+    colour = plain_colour(show_meta)
+    result_meta = {}
+    for spec, output_spec in missing:
+        frame_id = show_meta.get(FRAME_META_KEYS[spec], 0)
+        if not frame_id:
+            raise RuntimeError(f"Show '{show['name']}' has no {spec} frame configured.")
+        frame = wp.download_binary(wp.get_attachment_url(frame_id))
+        base = Image.new("RGB", (output_spec["width"], output_spec["height"]), colour)
+        encoded, filename = composite_and_encode(base, frame, output_spec, show["slug"], meta.get("ng_episode_date", ""), spec)
+        result_meta[IMAGE_META_KEYS[spec]] = wp.upload_media(encoded, filename, output_spec["mime"])
+    wp.update_episode_meta(episode_id, result_meta)
+    return [spec for spec, _ in missing]
 
 
 def render_cards_for_episode(wp, anthropic_generate, show, episode_id, episode, show_meta, only=""):

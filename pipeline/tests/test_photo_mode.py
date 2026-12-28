@@ -271,35 +271,53 @@ class TaggingStepTests(unittest.TestCase):
         self.assertEqual(wp.update_photo.call_count, 4)
 
 
-class FallbackAlertTests(unittest.TestCase):
-    """No silent fallback: when photo mode cannot make a photo graphic and the show's pre-rendered fallback images are
-    used instead, the operator is emailed; other modes behave as before."""
+class PlainPictureTests(unittest.TestCase):
+    """When a picture cannot be made, a plain one in the show's frame goes out and the operator is emailed."""
 
-    def run_failure(self, mode, fallback=True):
+    def run_failure(self, drawn=("square", "16x9", "1200x630"), plain_error=None):
         wp = Mock()
-        wp.get_show.return_value = {"meta": {"ng_image_mode": mode, "ng_fallback_square_id": 28 if fallback else 0,
-                                             "ng_fallback_16x9_id": 29 if fallback else 0, "ng_fallback_1200x630_id": 30 if fallback else 0}}
         show = {"id": 16, "name": "Net Gain Edtech", "pending_actions": [],
                 "in_flight_episodes": [{"id": 5, "step_status": {"audio_received": {"status": "done"}}}]}
         with patch("tick.render_images_for_episode", side_effect=RuntimeError("The photo library has nothing usable")), \
+             patch("tick.render_plain_for_episode", return_value=list(drawn), side_effect=plain_error), \
              patch("tick.notify_failure") as alert:
             tick.process_image_rendering(wp, object(), None, CONFIG, show)
         return wp, alert
 
-    def test_photo_mode_alerts_when_the_fallback_graphic_is_used(self):
-        wp, alert = self.run_failure("photos")
+    def test_a_plain_picture_is_used_and_the_operator_is_told(self):
+        wp, alert = self.run_failure()
         wp.update_step.assert_any_call(5, "images_rendered", "degraded", note="The photo library has nothing usable")
         alert.assert_called_once()
-        self.assertIn("fallback graphic", alert.call_args[0][2])
+        self.assertIn("plain picture", alert.call_args[0][2])
 
-    def test_other_modes_keep_their_quiet_degraded_behaviour(self):
-        _, alert = self.run_failure("cards")
-        alert.assert_not_called()
+    def test_a_failed_re_render_keeps_the_earlier_picture(self):
+        _, alert = self.run_failure(drawn=())
+        self.assertIn("kept the earlier picture", alert.call_args[0][2])
 
-    def test_without_fallback_images_the_step_fails_and_alerts_as_before(self):
-        wp, alert = self.run_failure("photos", fallback=False)
+    def test_when_even_the_plain_picture_fails_the_step_fails(self):
+        wp, alert = self.run_failure(plain_error=RuntimeError("no frame"))
         wp.update_step.assert_any_call(5, "images_rendered", "failed", note="The photo library has nothing usable")
         alert.assert_called_once()
+
+    def test_only_missing_sizes_are_drawn_inside_the_frame(self):
+        from io import BytesIO
+        from PIL import Image
+        import image_generation
+        frame = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+        buffer = BytesIO()
+        frame.save(buffer, "PNG")
+        wp = Mock()
+        wp.get_episode.return_value = {"meta": {"ng_episode_date": "2027-01-04", "ng_image_square_id": 1, "ng_image_1200x630_id": 3}}
+        wp.get_show.return_value = {"meta": {"ng_frame_16x9_id": 341}}
+        wp.download_binary.return_value = buffer.getvalue()
+        wp.upload_media.return_value = 99
+        drawn = image_generation.render_plain_for_episode(wp, {"id": 16, "name": "Show", "slug": "edtech"}, 5)
+        self.assertEqual(drawn, ["16x9"])
+        wp.update_episode_meta.assert_called_once_with(5, {"ng_image_16x9_id": 99})
+        picture = Image.open(BytesIO(wp.upload_media.call_args[0][0])).convert("RGB")
+        self.assertEqual(picture.size, (1280, 720))
+        expected = image_generation.plain_colour({})
+        self.assertTrue(all(abs(a - b) <= 3 for a, b in zip(picture.getpixel((640, 360)), expected)))
 
 
 class DigestTests(unittest.TestCase):

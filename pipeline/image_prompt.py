@@ -348,7 +348,7 @@ def generate_image_prompt_for_episode(anthropic_generate, show_name, episode_dat
             attempt, MAX_PROMPT_ATTEMPTS, "; ".join(last_problems), prompt if prompt is not None else text,
         )
 
-    # Failing loudly sends the episode down the existing fallback-image path
+    # Failing loudly sends the episode down the existing plain-picture path
     # (degraded, with this message as the note) rather than rendering from a
     # prompt known to be corrupted.
     raise ImagePromptError(

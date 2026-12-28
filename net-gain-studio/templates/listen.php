@@ -23,11 +23,11 @@ $ngl_show_pid = ( $ngl_show && function_exists( 'ng_show_id' ) ) ? (int) ng_show
 $ngl_cap_id   = $ngl_show_pid ? (string) get_post_meta( $ngl_show_pid, 'ng_captivate_show_id', true ) : '';
 $ngl_player   = ( $ngl_latest && $ngl_cap_id && function_exists( 'ng_episode_captivate_embed_url' ) ) ? ng_episode_captivate_embed_url( $ngl_latest->ID, $ngl_cap_id ) : '';
 $ngl_anchor  = ( $ngl_show && function_exists( 'ng_show_primary_anchor' ) ) ? ng_show_primary_anchor( $ngl_show ) : null;
-$ngl_apps    = array(   // field holding the link's name => where it goes
-	'app_apple'   => 'https://podcasts.apple.com/us/podcast/net-gain-edtech/id6821241606',
-	'app_spotify' => 'https://open.spotify.com/show/4gtuU4Ox1mwAKuVINfXDjT',
-	'app_other'   => 'https://net-gain-edtech.captivate.fm/listen',
-	'app_rss'     => 'https://feeds.captivate.fm/netgain-edtech/',
+$ngl_apps    = array(   // field holding the link's name => where it goes, as set on the show
+	'app_apple'   => Net_Gain_Show_Site::get( 'apple_url', 'https://podcasts.apple.com/us/podcast/net-gain-edtech/id6821241606', $ngl_show_pid ),
+	'app_spotify' => Net_Gain_Show_Site::get( 'spotify_url', 'https://open.spotify.com/show/4gtuU4Ox1mwAKuVINfXDjT', $ngl_show_pid ),
+	'app_other'   => Net_Gain_Show_Site::get( 'follow_url', 'https://net-gain-edtech.captivate.fm/listen', $ngl_show_pid ),
+	'app_rss'     => Net_Gain_Show_Site::get( 'rss_url', 'https://feeds.captivate.fm/netgain-edtech/', $ngl_show_pid ),
 );
 
 get_header();
