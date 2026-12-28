@@ -1,12 +1,15 @@
 """The page's words as fields, editors' changes sent on, and the plain fallback headline (2026-12-28)."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import metadata_generation
 import newscast_updates
 import page_content
+import site_cache
 import tick
 
 SCRIPT = """Welcome to Net Gain Edtech. Making news today: alpha raises money, and beta cuts staff.
@@ -140,6 +143,20 @@ class FallbackHeadlineTests(unittest.TestCase):
         self.assertEqual(out["website_excerpt"], "Alpha raises money, and beta cuts staff")
         self.assertIn("https://a.example/x", out["captivate_notes"])
         self.assertEqual(out["fallback_reason"], "why")
+
+
+
+class SiteCacheTests(unittest.TestCase):
+    def test_copies_are_cleared_once_per_change_and_a_failure_is_tried_again(self):
+        path = Path(tempfile.mkdtemp()) / "stamp"
+        ok = mock.Mock(return_value=mock.Mock(returncode=0, stdout='{"result":{"status": 1}}'))
+        bad = mock.Mock(return_value=mock.Mock(returncode=1, stdout=""))
+        shows = [{"site_changed_at": "100.5"}]
+        self.assertFalse(site_cache.purge_if_changed(shows, path, bad))
+        self.assertTrue(site_cache.purge_if_changed(shows, path, ok))
+        self.assertFalse(site_cache.purge_if_changed(shows, path, ok))
+        self.assertFalse(site_cache.purge_if_changed([{}], path, ok))
+        self.assertEqual(ok.call_count, 1)
 
 
 if __name__ == "__main__":

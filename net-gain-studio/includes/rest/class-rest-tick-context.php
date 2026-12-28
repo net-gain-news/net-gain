@@ -77,6 +77,7 @@ class Net_Gain_REST_Tick_Context {
 				'audio_replacements'  => Net_Gain_Audio_Replacement::pending_for_show( $show->ID ),
 				// Changes an editor made that still have to reach Captivate, YouTube or LinkedIn.
 				'pending_updates'     => Net_Gain_REST_Newscast::pending_for_show( $show->ID ),
+				'site_changed_at'     => Net_Gain_Site_Changes::last(),
 			);
 		}
 

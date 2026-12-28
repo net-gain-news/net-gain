@@ -363,7 +363,7 @@ class Net_Gain_Newscast_Page {
 			if ( in_array( 'picture_requested', $saved, true ) ) {
 				echo '<div class="notice notice-success is-dismissible"><p>New pictures requested. They take a minute or two; reload to see them.</p></div>';
 			} elseif ( $saved ) {
-				echo '<div class="notice notice-success is-dismissible"><p>Saved. Only what you changed was updated.</p></div>';
+				echo '<div class="notice notice-success is-dismissible"><p>Saved. Only what you changed was updated. Visitors see it within a minute or two.</p></div>';
 			} elseif ( ! $notice['errors'] ) {
 				echo '<div class="notice notice-info is-dismissible"><p>Nothing had changed.</p></div>';
 			}

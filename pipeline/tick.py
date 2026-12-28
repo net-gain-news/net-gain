@@ -50,6 +50,7 @@ import newscast_updates
 import page_content
 import photo_library
 import script_hold
+import site_cache
 import youtube_client as yt
 from anthropic_client import generate as anthropic_generate
 from audio_conversion import convert_to_captivate_bitrate
@@ -2538,6 +2539,11 @@ def main():
             # A failure in due-checking/episode lookup itself (before we even reach
             # process_show's own try/except) must still not stop the other shows.
             logger.exception("Unhandled error processing show %s", show.get("name", show.get("id")))
+
+    try:
+        site_cache.purge_if_changed(shows)
+    except Exception:
+        logger.exception("Could not clear the page copies")
 
 
 # A pass that has held a show's lock this long is stuck, not working: nothing in a normal pass runs anywhere near it
