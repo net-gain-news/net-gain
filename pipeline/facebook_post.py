@@ -13,6 +13,15 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 LINK_TAGS = {"utm_source": "facebook", "utm_medium": "social", "utm_campaign": "daily_newscast"}
 
 
+# Every Facebook post opens with this, to say it is timely news (operator 2026-12-29) - also one made after the episode's day.
+OPENING_PREFIX = "Today: "
+
+
+def open_with_today(text):
+    """The text starting "Today: "; one that already opens that way (or "Today in ...:") is left as it is."""
+    return text if re.match(r"Today(:| in )", text) else OPENING_PREFIX + text
+
+
 class FacebookPostError(RuntimeError):
     pass
 
@@ -43,7 +52,7 @@ def message_from_wording(wording, permalink, sponsor_name=""):
     name = " ".join(str(sponsor_name or "").split())
     if name:
         text = text.replace("@" + name, name)
-    return text
+    return open_with_today(text)
 
 
 def add_sponsor_address(message, sponsor_name, address):

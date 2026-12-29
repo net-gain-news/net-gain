@@ -62,6 +62,11 @@ class PostText(unittest.TestCase):
         self.assertIn("Brought to you by Edsby,", text)
         self.assertTrue(text.endswith("#education #edtech #K12"))
 
+    def test_every_post_opens_with_today_once(self):
+        self.assertTrue(fp.message_from_wording("A lawsuit says so.", PAGE).startswith("Today: A lawsuit"))
+        for opening in ("Today: A lawsuit says so.", "Today in edtech:\n\nA lawsuit says so."):
+            self.assertTrue(fp.message_from_wording(opening, PAGE).startswith(opening))
+
     def test_no_wording_or_no_page_fails_loudly(self):
         with self.assertRaises(fp.FacebookPostError):
             fp.message_from_wording("", PAGE)
@@ -149,7 +154,7 @@ class Posting(unittest.TestCase):
         with patch.object(tick, "linkedin_text", return_value="Hello \\(there\\) {hashtag|\\#|K12} " + PAGE) as write:
             wp, client, _ = self.run_post(wp=_wp(ng_linkedin_text=""))
         self.assertEqual(write.call_args[1]["network"], "Facebook")
-        self.assertEqual(client.create_post.call_args[0][1], "Hello (there) #K12 " + fp.tag_link(PAGE))
+        self.assertEqual(client.create_post.call_args[0][1], "Today: Hello (there) #K12 " + fp.tag_link(PAGE))
 
     def test_yesterdays_today_is_not_reused(self):
         with patch.object(tick, "linkedin_text", return_value="Fresh " + PAGE) as write:
