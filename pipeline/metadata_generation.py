@@ -31,6 +31,7 @@ from title_width import (
     TITLE_PX_TARGET_MIN,
     search_field_distance,
     search_field_problems,
+    title_too_long,
 )
 
 logger = logging.getLogger("net_gain.metadata_generation")
@@ -702,6 +703,9 @@ def generate_metadata_for_episode(anthropic_generate, show_name, episode_date, f
     closest = min(candidates, key=search_field_distance)
     for field in ("aioseo_title", "aioseo_description"):
         result[field] = closest.get(field) or ""
+    # "Closest" can still be far too long (2026-11-17: 80 characters); the shorter Captivate headline passed the same checks.
+    if title_too_long(result["aioseo_title"]) and 0 < len(result["captivate_title"]) < len(result["aioseo_title"]):
+        result["aioseo_title"] = result["captivate_title"]
     logger.warning(
         "No attempt had every field right; using the shortest Captivate title (%s) and the AIOSEO fields closest "
         "to their windows (%s); %d title(s) still only name the topic; %d still break a headline style rule.",

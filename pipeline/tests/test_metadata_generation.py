@@ -189,6 +189,18 @@ class TitleLimitGuardTests(unittest.TestCase):
         self.assertEqual(result["aioseo_title"], "Frederick County Bans Student AI")
         self.assertEqual(result["aioseo_description"], GOOD_DESC[:100])
 
+    def test_a_search_title_that_never_fits_gives_way_to_the_shorter_captivate_title(self):
+        wide = "Extradited Ransomware Suspect Faces Court Over School Attacks, Texas Board Votes"
+        calls, result = self._run([self._meta(captivate="Ransomware Suspect Extradited to US", aioseo=wide)])
+        self.assertEqual(len(calls), MAX_METADATA_ATTEMPTS)
+        self.assertEqual(result["aioseo_title"], "Ransomware Suspect Extradited to US")
+
+    def test_a_search_title_over_seventy_characters_is_regenerated_even_when_narrow_enough(self):
+        narrow = "Illinois lift: " + "ill " * 15
+        calls, result = self._run([self._meta(aioseo=narrow), self._meta()])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("at most 70", calls[1])
+
 
 class AioseoWindowPromptTests(unittest.TestCase):
     def test_the_prompt_states_aioseos_title_width_and_description_windows(self):

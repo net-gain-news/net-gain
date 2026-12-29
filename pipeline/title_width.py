@@ -17,6 +17,8 @@ priced as a wide "M" so an unusual symbol can only make the check stricter.
 # AIOSEO's own edges
 AIOSEO_TITLE_PX_MIN = 400
 AIOSEO_TITLE_PX_MAX = 600
+# Bing's site scan warns above this many characters, which narrow letters can pass while still fitting the width.
+AIOSEO_TITLE_MAX_CHARS = 70
 AIOSEO_DESC_CHARS_MIN = 121
 AIOSEO_DESC_CHARS_MAX = 160
 
@@ -150,9 +152,16 @@ def title_width_problem(title):
     width = title_width_px(title)
     if width > TITLE_PX_TARGET_MAX:
         return f"is {width:.0f} px wide ({len(title)} characters); it must be at most {TITLE_PX_TARGET_MAX} px"
+    if len(title or "") > AIOSEO_TITLE_MAX_CHARS:
+        return f"is {len(title)} characters; it must be at most {AIOSEO_TITLE_MAX_CHARS}"
     if width < TITLE_PX_TARGET_MIN:
         return f"is only {width:.0f} px wide ({len(title)} characters); it must be at least {TITLE_PX_TARGET_MIN} px"
     return None
+
+
+def title_too_long(title):
+    """True when a title would actually be cut off or flagged, not merely outside the generation target."""
+    return len(title or "") > AIOSEO_TITLE_MAX_CHARS or title_width_px(title) > AIOSEO_TITLE_PX_MAX
 
 
 def description_problem(description):
