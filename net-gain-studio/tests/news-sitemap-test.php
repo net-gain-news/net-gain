@@ -32,5 +32,12 @@ check( 'the old single-file path and other paths are not a show', Net_Gain_News_
 
 check( 'gone paths are listed and are not shows', in_array( 'sitemap.rss', Net_Gain_News_Sitemap::GONE_PATHS, true ) && in_array( 'news-sitemap.xml', Net_Gain_News_Sitemap::GONE_PATHS, true ) && Net_Gain_News_Sitemap::show_slug( 'sitemap.rss' ) === '' );
 
+$base  = "User-agent: *\nDisallow: /search/\n\nSitemap: https://netgain.news/sitemap.xml\n";
+$news  = 'https://netgain.news/news-sitemap-edtech.xml';
+$robot = Net_Gain_News_Sitemap::robots_with_sitemaps( $base, array( $news ) );
+check( 'robots.txt gains the news sitemap and keeps the rest', $robot === $base . "Sitemap: $news\n" );
+check( 'a sitemap already named is not added twice', Net_Gain_News_Sitemap::robots_with_sitemaps( $robot, array( $news ) ) === $robot );
+check( 'no shows: nothing added', Net_Gain_News_Sitemap::robots_with_sitemaps( $base, array() ) === $base );
+
 echo $fail ? "FAILED: $fail\n" : "ALL PASSED\n";
 exit( $fail ? 1 : 0 );

@@ -29,6 +29,8 @@ class Net_Gain_News_Sitemap {
 		// Priority 1: AIOSEO's own sitemap request parser (parse_request, priority 10) answers every "*-sitemap.xml"
 		// request it cannot serve with a 404 and exits, so this has to get in first. No rewrite rule is needed.
 		add_action( 'parse_request', array( __CLASS__, 'maybe_serve' ), 1 );
+		// Last, so the lines survive AIOSEO rewriting the file.
+		add_filter( 'robots_txt', array( __CLASS__, 'robots_txt' ), PHP_INT_MAX );
 	}
 
 	public static function maybe_serve( $wp = null ) {
@@ -81,6 +83,31 @@ class Net_Gain_News_Sitemap {
 		header( 'X-Robots-Tag: noindex, follow' );                     // the sitemap file itself, as is usual; the URLs inside are what get indexed
 		echo self::build_xml( $items ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in build_xml
 		exit;
+	}
+
+	/** robots.txt names every show that has published episodes, so crawlers can find its news sitemap. */
+	public static function robots_txt( $text ) {
+		$slugs = get_terms( array( 'taxonomy' => 'series', 'hide_empty' => true, 'fields' => 'id=>slug' ) );
+		if ( ! is_array( $slugs ) ) {
+			return $text;
+		}
+		$urls = array();
+		foreach ( $slugs as $slug ) {
+			$urls[] = home_url( '/news-sitemap-' . $slug . '.xml' );
+		}
+		return self::robots_with_sitemaps( $text, $urls );
+	}
+
+	/** Pure: the robots.txt text with a "Sitemap:" line for each address it does not already name. */
+	public static function robots_with_sitemaps( $text, array $urls ) {
+		$text  = rtrim( (string) $text, "\r\n" );
+		$added = array();
+		foreach ( $urls as $url ) {
+			if ( ! preg_match( '/^Sitemap:\s*' . preg_quote( $url, '/' ) . '\s*$/mi', $text ) ) {
+				$added[] = 'Sitemap: ' . $url;
+			}
+		}
+		return $text . ( $added ? "\n" . implode( "\n", $added ) : '' ) . "\n";
 	}
 
 	/** Pure: 'news-sitemap-edtech.xml' -> 'edtech'; '' for any other path. */
