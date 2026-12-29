@@ -463,6 +463,12 @@ class Net_Gain_Edit_Show_Page {
 		<?php
 		self::help( 'Digits only, as the server’s Facebook connection lists it.', 'This is not the number in the Page’s web address.' );
 
+		self::row( 'Sponsor’s Facebook address', 'ng_facebook_sponsor_url' );
+		?>
+		<input type="text" id="ng_facebook_sponsor_url" name="ng_facebook_sponsor_url" class="regular-text" value="<?php echo esc_attr( (string) self::get( 'ng_facebook_sponsor_url' ) ); ?>">
+		<?php
+		self::help( 'Shown as a link under the sponsor line. Leave empty for none.', 'A facebook.com address. Change it when the sponsor changes.' );
+
 		self::table_close();
 		self::card_close();
 	}

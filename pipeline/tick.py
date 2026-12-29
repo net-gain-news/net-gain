@@ -2219,7 +2219,8 @@ def facebook_message(config, show, meta, title, permalink, generate_fn, now):
         wording = newscast_updates.plain_from_commentary(
             linkedin_text(config, show, meta, title, linkedin_post.tag_link(permalink), generate_fn, now, network="Facebook"))
     sponsor = ((show.get("linkedin") or {}).get("sponsor") or {}).get("name")
-    return facebook_post.message_from_wording(wording, permalink, sponsor)
+    message = facebook_post.message_from_wording(wording, permalink, sponsor)
+    return facebook_post.add_sponsor_address(message, sponsor, (show.get("facebook") or {}).get("sponsor_url"))
 
 
 def _fail_facebook_post(wp, config, show, episode_id, message, pending):

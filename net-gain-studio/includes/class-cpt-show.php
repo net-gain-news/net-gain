@@ -205,6 +205,7 @@ class Net_Gain_CPT_Show {
 			'ng_facebook_enabled'       => array( 'type' => 'boolean', 'default' => false ),
 			'ng_facebook_since'         => array( 'type' => 'string', 'default' => '' ),
 			'ng_facebook_page_id'       => array( 'type' => 'string', 'default' => '' ),
+			'ng_facebook_sponsor_url'   => array( 'type' => 'string', 'default' => '' ),
 			// Written only by POST /shows/{id}/index-snapshot (tick.py) - never
 			// hand-edited. Whole-snapshot replace on every successful fetch, so
 			// constituents can be added/removed in the sheet at any time with no

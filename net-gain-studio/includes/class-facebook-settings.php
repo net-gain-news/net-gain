@@ -22,6 +22,15 @@ class Net_Gain_Facebook_Settings {
 		return preg_match( '/^[1-9]\d{4,19}$/', $raw ) ? $raw : '';
 	}
 
+	/** Pure: the sponsor's Facebook Page address in its full https form, else ''. Only facebook.com addresses are kept. */
+	public static function sanitize_sponsor_url( $raw ) {
+		$raw = is_string( $raw ) ? trim( $raw ) : '';
+		if ( ! preg_match( '~^(?:https?://)?(?:www\.|m\.)?facebook\.com/(profile\.php\?id=\d{5,20}|(?!profile\.php)[A-Za-z0-9.\-]{2,100})/?(?:[?&].*)?$~i', $raw, $match ) ) {
+			return '';
+		}
+		return 'https://www.facebook.com/' . $match[1];
+	}
+
 	/** Pure: should this episode be posted? Same rule as the Kit email: on, and live after it was switched on. */
 	public static function episode_is_eligible( array $settings, array $step_status ) {
 		return Net_Gain_Kit_Settings::episode_is_eligible( $settings, $step_status );
@@ -33,6 +42,7 @@ class Net_Gain_Facebook_Settings {
 			'enabled' => (bool) get_post_meta( $show_id, 'ng_facebook_enabled', true ),
 			'since'   => (string) get_post_meta( $show_id, 'ng_facebook_since', true ),
 			'page_id' => self::sanitize_page_id( (string) get_post_meta( $show_id, 'ng_facebook_page_id', true ) ),
+			'sponsor_url' => self::sanitize_sponsor_url( (string) get_post_meta( $show_id, 'ng_facebook_sponsor_url', true ) ),
 		);
 	}
 }

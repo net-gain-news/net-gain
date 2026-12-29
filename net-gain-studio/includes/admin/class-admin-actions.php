@@ -202,6 +202,8 @@ class Net_Gain_Admin_Actions {
 		}
 		update_post_meta( $show_id, 'ng_facebook_page_id', Net_Gain_Facebook_Settings::sanitize_page_id( sanitize_text_field( wp_unslash( $_POST['ng_facebook_page_id'] ?? '' ) ) ) );
 
+		update_post_meta( $show_id, 'ng_facebook_sponsor_url', Net_Gain_Facebook_Settings::sanitize_sponsor_url( sanitize_text_field( wp_unslash( $_POST['ng_facebook_sponsor_url'] ?? '' ) ) ) );
+
 		if ( isset( $_POST['ng_captivate_show_id'] ) ) {
 			update_post_meta( $show_id, 'ng_captivate_show_id', sanitize_text_field( wp_unslash( $_POST['ng_captivate_show_id'] ) ) );
 		}

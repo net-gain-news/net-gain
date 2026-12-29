@@ -46,6 +46,28 @@ def message_from_wording(wording, permalink, sponsor_name=""):
     return text
 
 
+def add_sponsor_address(message, sponsor_name, address):
+    """
+    The sponsor's Facebook address on its own line under the sponsor line, so there is something to click (a name in a post
+    cannot carry a link). The sponsor line is the last line above the hashtags; if that line does not name the sponsor, or the
+    address is already there, the message is returned unchanged.
+    """
+    name = " ".join(str(sponsor_name or "").split())
+    address = str(address or "").strip()
+    if not (name and address) or address in message:
+        return message
+    lines = message.split("\n")
+    for index in range(len(lines) - 1, -1, -1):
+        line = lines[index].strip()
+        if not line or line.startswith("#"):
+            continue
+        if name not in line or "://" in line:
+            return message
+        lines.insert(index + 1, address)
+        return "\n".join(lines)
+    return message
+
+
 def post_mentions_episode(post, url):
     """True when a listed post is the one made for this episode page (its card points at the page, or its text names it)."""
     page = _page_of(url)

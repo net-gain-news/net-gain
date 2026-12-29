@@ -19,6 +19,11 @@ $F = 'Net_Gain_Facebook_Settings';
 check( 'a long Page ID is kept whole, as text', $F::sanitize_page_id( ' 1569875392870425 ' ) === '1569875392870425' );
 check( 'anything else is not set', $F::sanitize_page_id( '' ) === '' && $F::sanitize_page_id( null ) === '' && $F::sanitize_page_id( '12' ) === '' && $F::sanitize_page_id( 'https://www.facebook.com/profile.php?id=61597860047556' ) === '' && $F::sanitize_page_id( array( 1 ) ) === '' );
 
+$U = function ( $raw ) use ( $F ) { return $F::sanitize_sponsor_url( $raw ); };
+check( 'a sponsor address is kept in its full form', $U( 'facebook.com/edsby' ) === 'https://www.facebook.com/edsby' && $U( ' https://www.facebook.com/edsby/ ' ) === 'https://www.facebook.com/edsby' && $U( 'https://m.facebook.com/edsby?ref=x' ) === 'https://www.facebook.com/edsby' );
+check( 'a numbered profile address keeps its number', $U( 'https://www.facebook.com/profile.php?id=61597860047556' ) === 'https://www.facebook.com/profile.php?id=61597860047556' );
+check( 'other addresses and junk are dropped', $U( 'https://evil.test/facebook.com/edsby' ) === '' && $U( 'https://facebook.com.evil.test/edsby' ) === '' && $U( 'https://www.facebook.com/' ) === '' && $U( 'https://www.facebook.com/profile.php' ) === '' && $U( 'edsby' ) === '' && $U( null ) === '' );
+
 $on   = array( 'enabled' => true, 'since' => '2026-11-20 09:00:00', 'page_id' => '1569875392870425' );
 $live = function ( $at, $status = 'done' ) { return array( 'website_published' => array( 'status' => $status, 'at' => $at ) ); };
 check( 'an episode live after switch-on is eligible', $F::episode_is_eligible( $on, $live( '2026-11-20 21:44:06' ) ) );

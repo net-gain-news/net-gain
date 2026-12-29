@@ -68,6 +68,15 @@ class PostText(unittest.TestCase):
         with self.assertRaises(fp.FacebookPostError):
             fp.message_from_wording("x", "")
 
+    def test_the_sponsor_address_goes_under_the_sponsor_line(self):
+        address = "https://www.facebook.com/edsby"
+        plain = fp.message_from_wording(WORDING, PAGE, "Edsby")
+        text = fp.add_sponsor_address(plain, "Edsby", address)
+        self.assertIn("for K\u201112.\n" + address + "\n\n#education", text)
+        self.assertEqual(fp.add_sponsor_address(text, "Edsby", address), text)
+        for message, name, url in ((plain, "Edsby", ""), (plain, "", address), ("Edsby ships.\n\nNo sponsor line.\n\n#K12", "Edsby", address)):
+            self.assertEqual(fp.add_sponsor_address(message, name, url), message)
+
     def test_finding_a_post_made_for_the_page(self):
         self.assertTrue(fp.post_mentions_episode({"message": "see " + fp.tag_link(PAGE)}, PAGE))
         self.assertTrue(fp.post_mentions_episode({"attachments": {"data": [{"unshimmed_url": PAGE}]}}, PAGE))
@@ -131,6 +140,10 @@ class Posting(unittest.TestCase):
         self.assertEqual(_steps(wp), [("facebook_posted", "in_progress"), ("facebook_posted", "done")])
         wp.update_episode_meta.assert_any_call(700, {"ng_facebook_post_id": "1569875392870425_99", "ng_facebook_attempt": ""})
         notify.assert_not_called()
+
+    def test_the_show_sponsor_address_reaches_the_post(self):
+        _, client, _ = self.run_post(show=_show(facebook={**FB, "sponsor_url": "https://www.facebook.com/edsby"}))
+        self.assertIn("K\u201112.\nhttps://www.facebook.com/edsby\n", client.create_post.call_args[0][1])
 
     def test_writes_its_own_wording_when_there_is_no_linkedin_post(self):
         with patch.object(tick, "linkedin_text", return_value="Hello \\(there\\) {hashtag|\\#|K12} " + PAGE) as write:
