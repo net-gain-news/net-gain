@@ -25,7 +25,10 @@ class Net_Gain_Newscast_Page {
 
 	public static function register() {
 		add_action( 'admin_post_' . self::ACTION, array( __CLASS__, 'save' ) );
-		add_action( 'load-post.php', array( __CLASS__, 'redirect_post_editor' ) );
+		add_filter( 'get_edit_post_link', array( __CLASS__, 'edit_link' ), 10, 2 );
+		add_action( 'add_meta_boxes_podcast', array( __CLASS__, 'add_editor_box' ) );
+		add_action( 'rest_after_insert_podcast', array( __CLASS__, 'keep_editor_edits' ), 10, 2 );
+		add_action( 'post_updated', array( __CLASS__, 'keep_quick_edits' ), 10, 3 );
 		add_filter( 'ajax_term_search_results', array( __CLASS__, 'suggestions' ), 10, 2 );
 	}
 
@@ -33,19 +36,73 @@ class Net_Gain_Newscast_Page {
 		return add_query_arg( array_merge( array( 'page' => self::SLUG, 'episode_id' => (int) $episode_id ), $args ), admin_url( 'admin.php' ) );
 	}
 
-	/** A newscast's public post is edited here, not in the WordPress editor, so there is one place for it. */
-	public static function redirect_post_editor() {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended
-		$post_id = isset( $_GET['post'] ) ? (int) $_GET['post'] : 0;
-		if ( ! $post_id || 'edit' !== ( isset( $_GET['action'] ) ? $_GET['action'] : '' ) || isset( $_GET['ng_wp_editor'] ) ) {
-			return;
-		}
-		// phpcs:enable
+	/** WordPress's own editor for a newscast's public page: publish date, address, SEO panel and the other standard settings. */
+	public static function wp_editor_url( $post_id ) {
+		return admin_url( 'post.php?post=' . (int) $post_id . '&action=edit' );
+	}
+
+	/** Pure: should an "Edit" link to a newscast's page lead to this screen? Not while the editor is saving its own boxes. */
+	public static function sends_here( $method, array $query ) {
+		return 'GET' === $method && ! isset( $query['meta-box-loader'] );
+	}
+
+	private static function episode_of( $post_id ) {
 		$episode_id = 'podcast' === get_post_type( $post_id ) ? (int) get_post_meta( $post_id, '_ng_source_episode_id', true ) : 0;
-		if ( $episode_id && get_post( $episode_id ) ) {
-			wp_safe_redirect( self::url( $episode_id ) );
-			exit;
+		return $episode_id && get_post( $episode_id ) ? $episode_id : 0;
+	}
+
+	/** "Edit" links (the page's admin bar, post lists) open this screen; WordPress's editor is reached from it. */
+	public static function edit_link( $link, $post_id ) {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+		if ( ! self::sends_here( $method, $_GET ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return $link;
 		}
+		$episode_id = self::episode_of( $post_id );
+		return $episode_id ? self::url( $episode_id ) : $link;
+	}
+
+	/** A headline or short summary changed in WordPress's editor is kept on the newscast, so this screen and a republish agree. */
+	public static function keep_editor_edits( $post, $request ) {
+		$episode_id = self::episode_of( $post->ID );
+		if ( $episode_id ) {
+			self::keep( $episode_id, $post, null !== $request->get_param( 'title' ), null !== $request->get_param( 'excerpt' ) );
+		}
+	}
+
+	/** The same for Quick Edit in the post list. */
+	public static function keep_quick_edits( $post_id, $after, $before ) {
+		$episode_id = doing_action( 'wp_ajax_inline-save' ) ? self::episode_of( $post_id ) : 0;
+		if ( $episode_id ) {
+			self::keep( $episode_id, $after, $after->post_title !== $before->post_title, $after->post_excerpt !== $before->post_excerpt );
+		}
+	}
+
+	private static function keep( $episode_id, $post, $title, $excerpt ) {
+		$fields = array();
+		if ( $title ) {
+			$fields['headline'] = array( 'ng_headline', $post->post_title );
+		}
+		if ( $excerpt ) {
+			$fields['excerpt'] = array( 'ng_meta_website_excerpt', $post->post_excerpt );
+		}
+		foreach ( $fields as $key => $field ) {
+			$value = trim( html_entity_decode( $field[1], ENT_QUOTES, 'UTF-8' ) );
+			if ( '' !== $value ) {
+				update_post_meta( $episode_id, $field[0], wp_slash( $value ) );
+				Net_Gain_Newscast_Fields::mark_edited( $episode_id, array( $key ) );
+			}
+		}
+	}
+
+	public static function add_editor_box( $post ) {
+		if ( self::episode_of( $post->ID ) ) {
+			add_meta_box( 'ng-newscast-link', 'Newscast', array( __CLASS__, 'editor_box' ), 'podcast', 'side', 'high' );
+		}
+	}
+
+	public static function editor_box( $post ) {
+		echo '<p><a class="button" href="' . esc_url( self::url( self::episode_of( $post->ID ) ) ) . '">Back to the Newscast screen</a></p>';
+		echo '<p>Pictures, stories and the other channels’ text are edited there. Saving stories there replaces the page text shown here.</p>';
 	}
 
 	public static function enqueue() {
@@ -447,6 +504,13 @@ class Net_Gain_Newscast_Page {
 		echo '</p><p class="description">Only what you change is saved and sent on. Nothing else is rewritten.</p>';
 		self::history( $episode_id );
 		self::box_close();
+
+		if ( $post && current_user_can( 'edit_post', $post->ID ) ) {
+			self::box_open( 'SEO and page settings' );
+			echo '<p><a class="button button-large" href="' . esc_url( self::wp_editor_url( $post->ID ) ) . '">Open in WordPress editor</a></p>';
+			echo '<p class="description">AIOSEO, publish date, address, author, featured image, tags and comments. Changing the address breaks links already sent out.</p>';
+			self::box_close();
+		}
 
 		self::audio_box( $episode_id );
 		self::publishing_box( $episode_id, $show_id, $date, $status, $post, $pushes, $admin );

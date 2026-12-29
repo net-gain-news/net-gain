@@ -14,10 +14,14 @@ require __DIR__ . '/../includes/class-newscast-fields.php';
 require __DIR__ . '/../includes/class-show-tags.php';
 require __DIR__ . '/../includes/rest/class-rest-newscast.php';
 
+require __DIR__ . '/../includes/admin/class-newscast-page.php';
+
 $fail = 0;
 function check( $name, $cond ) { global $fail; echo ( $cond ? 'PASS ' : 'FAIL ' ) . $name . "\n"; if ( ! $cond ) { $fail++; } }
 function visible( $html ) { return trim( preg_replace( '/\s+/u', ' ', html_entity_decode( strip_tags( str_replace( '<', ' <', $html ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ); }
 
+check( 'the WordPress editor saving its own boxes is left alone', ! Net_Gain_Newscast_Page::sends_here( 'POST', array() ) && ! Net_Gain_Newscast_Page::sends_here( 'GET', array( 'meta-box-loader' => '1' ) ) );
+check( 'an Edit link leads to the Newscast screen', Net_Gain_Newscast_Page::sends_here( 'GET', array() ) && Net_Gain_Newscast_Page::sends_here( 'GET', array( 'post' => '5', 'action' => 'edit' ) ) );
 $C = 'Net_Gain_Episode_Content';
 $B = 'Net_Gain_Episode_Body';
 $F = 'Net_Gain_Newscast_Fields';
