@@ -29,6 +29,7 @@ class Net_Gain_Newscast_Page {
 		add_action( 'add_meta_boxes_podcast', array( __CLASS__, 'add_editor_box' ) );
 		add_action( 'rest_after_insert_podcast', array( __CLASS__, 'keep_editor_edits' ), 10, 2 );
 		add_action( 'post_updated', array( __CLASS__, 'keep_quick_edits' ), 10, 3 );
+		add_filter( 'wp_insert_post_data', array( __CLASS__, 'keep_paragraphs' ), 10, 2 );
 		add_filter( 'ajax_term_search_results', array( __CLASS__, 'suggestions' ), 10, 2 );
 	}
 
@@ -92,6 +93,19 @@ class Net_Gain_Newscast_Page {
 				Net_Gain_Newscast_Fields::mark_edited( $episode_id, array( $key ) );
 			}
 		}
+	}
+
+	/** Pure: is this page text plain blocks that have lost their paragraph tags? WordPress's editor removes them on save. */
+	public static function lacks_paragraphs( $content ) {
+		return '' !== trim( (string) $content ) && false === stripos( $content, '<p' ) && false === strpos( $content, '<!-- wp:' );
+	}
+
+	/** A newscast page is stored with its paragraph tags: without them AIOSEO reads the whole page as one paragraph. */
+	public static function keep_paragraphs( $data, $postarr ) {
+		if ( 'podcast' === $data['post_type'] && ! empty( $postarr['ID'] ) && self::episode_of( (int) $postarr['ID'] ) && self::lacks_paragraphs( $data['post_content'] ) ) {
+			$data['post_content'] = wp_slash( wpautop( wp_unslash( $data['post_content'] ) ) );
+		}
+		return $data;
 	}
 
 	public static function add_editor_box( $post ) {

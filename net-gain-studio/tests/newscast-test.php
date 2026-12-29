@@ -21,6 +21,8 @@ function check( $name, $cond ) { global $fail; echo ( $cond ? 'PASS ' : 'FAIL ' 
 function visible( $html ) { return trim( preg_replace( '/\s+/u', ' ', html_entity_decode( strip_tags( str_replace( '<', ' <', $html ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ); }
 
 check( 'the WordPress editor saving its own boxes is left alone', ! Net_Gain_Newscast_Page::sends_here( 'POST', array() ) && ! Net_Gain_Newscast_Page::sends_here( 'GET', array( 'meta-box-loader' => '1' ) ) );
+check( 'page text stripped of paragraph tags is noticed', Net_Gain_Newscast_Page::lacks_paragraphs( "One.\n\nTwo." ) );
+check( 'tagged, block or empty text is left alone', ! Net_Gain_Newscast_Page::lacks_paragraphs( '<p>One.</p>' ) && ! Net_Gain_Newscast_Page::lacks_paragraphs( '<!-- wp:paragraph -->x' ) && ! Net_Gain_Newscast_Page::lacks_paragraphs( " \n" ) );
 check( 'an Edit link leads to the Newscast screen', Net_Gain_Newscast_Page::sends_here( 'GET', array() ) && Net_Gain_Newscast_Page::sends_here( 'GET', array( 'post' => '5', 'action' => 'edit' ) ) );
 $C = 'Net_Gain_Episode_Content';
 $B = 'Net_Gain_Episode_Body';
