@@ -33,6 +33,7 @@ class Net_Gain_Dashboard_Page {
 		'youtube_published'   => 'YouTube',
 		'kit_emailed'         => 'Email',
 		'linkedin_posted'     => 'LinkedIn',
+		'facebook_posted'     => 'Facebook',
 	);
 
 	public static function render() {
@@ -185,6 +186,8 @@ class Net_Gain_Dashboard_Page {
 				return '';
 			case 'linkedin_posted':
 				return $episode['linkedin_urn'] ? 'https://www.linkedin.com/feed/update/' . rawurlencode( $episode['linkedin_urn'] ) . '/' : '';
+			case 'facebook_posted':
+				return $episode['facebook_id'] ? 'https://www.facebook.com/' . rawurlencode( $episode['facebook_id'] ) : '';
 		}
 		return '';
 	}
@@ -217,6 +220,7 @@ class Net_Gain_Dashboard_Page {
 			'website_post_id' => (int) get_post_meta( $post->ID, 'ng_website_post_id', true ),
 			'url_youtube'   => get_post_meta( $post->ID, 'ng_url_youtube', true ),
 			'linkedin_urn'  => (string) get_post_meta( $post->ID, 'ng_linkedin_post_urn', true ),
+			'facebook_id'   => (string) get_post_meta( $post->ID, 'ng_facebook_post_id', true ),
 		);
 	}
 
@@ -247,6 +251,7 @@ class Net_Gain_Dashboard_Page {
 					'kit_enabled'       => (bool) get_post_meta( $post->ID, 'ng_kit_enabled', true ),
 					// Drives linkedin_posted's pending tooltip, the same way.
 					'linkedin_enabled'  => (bool) get_post_meta( $post->ID, 'ng_linkedin_enabled', true ),
+					'facebook_enabled'  => (bool) get_post_meta( $post->ID, 'ng_facebook_enabled', true ),
 				);
 			},
 			$posts

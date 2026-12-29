@@ -73,6 +73,7 @@ class Net_Gain_REST_Tick_Context {
 				'retired_tickers'     => get_post_meta( $show->ID, 'ng_retired_tickers', true ),
 				'kit'                 => Net_Gain_Kit_Settings::for_show( $show->ID, $show->post_name ),
 				'linkedin'            => Net_Gain_LinkedIn_Settings::for_show( $show->ID ),
+				'facebook'            => Net_Gain_Facebook_Settings::for_show( $show->ID ),
 				'effective_talent_today' => Net_Gain_Talent_Assignments::get_effective_talent( $show->ID, wp_date( 'Y-m-d', null, new DateTimeZone( Net_Gain_Timezones::script_zone( $show->ID ) ) ) ),
 				'in_flight_episodes'  => $this->in_flight_episodes( $show->ID ),
 				// Separate from in_flight_episodes: a replaced episode is usually fully
@@ -98,7 +99,7 @@ class Net_Gain_REST_Tick_Context {
 	 * @return array<string,bool> episode_date => true
 	 */
 	public static function pending_retry_dates( $actions ) {
-		$retryable = array( 'generate_images', 'publish_captivate', 'publish_youtube', 'send_kit_email', 'post_linkedin' );
+		$retryable = array( 'generate_images', 'publish_captivate', 'publish_youtube', 'send_kit_email', 'post_linkedin', 'post_facebook' );
 		$dates     = array();
 		foreach ( (array) $actions as $action ) {
 			if ( ! is_array( $action ) || 'pending' !== ( $action['status'] ?? '' ) || ! in_array( $action['action'] ?? '', $retryable, true ) ) {
@@ -134,6 +135,7 @@ class Net_Gain_REST_Tick_Context {
 		$retry_dates = self::pending_retry_dates( get_post_meta( $show_id, 'ng_pending_actions', true ) );
 		$kit         = Net_Gain_Kit_Settings::for_show( $show_id );
 		$linkedin    = Net_Gain_LinkedIn_Settings::for_show( $show_id );
+		$facebook    = Net_Gain_Facebook_Settings::for_show( $show_id );
 
 		$in_flight = array();
 		foreach ( $episodes as $episode ) {
@@ -151,6 +153,9 @@ class Net_Gain_REST_Tick_Context {
 				}
 				// Likewise the LinkedIn post: only an episode that went live after posting was switched on is waiting for one.
 				if ( 'linkedin_posted' === $step && ! Net_Gain_LinkedIn_Settings::episode_is_eligible( $linkedin, is_array( $step_status ) ? $step_status : array() ) ) {
+					continue;
+				}
+				if ( 'facebook_posted' === $step && ! Net_Gain_Facebook_Settings::episode_is_eligible( $facebook, is_array( $step_status ) ? $step_status : array() ) ) {
 					continue;
 				}
 				$status = isset( $step_status[ $step ]['status'] ) ? $step_status[ $step ]['status'] : 'pending';

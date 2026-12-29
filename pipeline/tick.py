@@ -42,6 +42,8 @@ import audio_alignment
 import youtube_clips
 import edtech_index
 import kit_email
+import facebook_post
+import facebook_token
 import linkedin_art
 import linkedin_copy
 import linkedin_post
@@ -62,6 +64,7 @@ from captivate_client import (
 )
 from config import ConfigError, load_config
 from kit_client import KitClient, KitError
+from facebook_client import FacebookClient, FacebookError
 from linkedin_client import LinkedInClient, LinkedInError
 from image_generation import render_plain_for_episode, IMAGE_META_KEYS, build_vertex_client, render_images_for_episode
 from entities import ensure_entities, news_paragraphs as entities_news_paragraphs
@@ -1782,7 +1785,7 @@ def _remember_wording(wp, episode_id, fields):
         logger.warning("Could not record the wording sent for episode %s.", episode_id, exc_info=True)
 
 
-def linkedin_text(config, show, meta, headline, link, generate_fn, now):
+def linkedin_text(config, show, meta, headline, link, generate_fn, now, network="LinkedIn"):
     """
     The post's words, as LinkedIn-formatted text: the operator's format (linkedin_copy), with the episode's reviewed
     story names (after the first) as its bullets and a freshly written opening sentence about the first. If the sentence cannot be written, the first story
@@ -1795,8 +1798,8 @@ def linkedin_text(config, show, meta, headline, link, generate_fn, now):
     episode_date = meta.get("ng_episode_date", "")
 
     def tell(what, reason):
-        send_notice(config, f"Net Gain Studio: LinkedIn post used a stand-in ({show['name']})",
-                    f"The LinkedIn post for the episode of {episode_date} {what}. Reason: {reason}")
+        send_notice(config, f"Net Gain Studio: {network} post used a stand-in ({show['name']})",
+                    f"The {network} post for the episode of {episode_date} {what}. Reason: {reason}")
 
     if names:
         opening = None
@@ -2158,6 +2161,211 @@ def refresh_in_flight(wp, show):
         episode["finalization"] = meta.get("ng_finalization") or episode.get("finalization")
 
 
+# --- Facebook (2026-12-29) -------------------------------------------------------------------------------------------------
+# One link post per episode on the show's Facebook Page, under the same rules as the LinkedIn post: once the website page is
+# live, only for episodes that went live after posting was switched on, never twice (the Page's recent posts are searched
+# before every attempt), and never held up by or holding up anything else.
+
+FACEBOOK_RETRY_WINDOW_MINUTES = 10
+FACEBOOK_STALE_AFTER = timedelta(hours=12)
+
+
+def _facebook_pending_actions(show, episode):
+    """Manual 'Post to Facebook' requests still waiting for this episode (matched by its date when the request carries one)."""
+    return [
+        a for a in show.get("pending_actions", []) or []
+        if a.get("action") == "post_facebook" and a.get("status") == "pending"
+        and (not a.get("episode_date") or a.get("episode_date") == episode.get("episode_date"))
+    ]
+
+
+def facebook_post_due(show, episode):
+    """True when this episode's Facebook post should be made now. A manual request lifts the switch-on bound and retries a failed post."""
+    facebook = show.get("facebook") or {}
+    if not facebook.get("enabled"):
+        return False
+    step_status = episode.get("step_status") or {}
+    forced = bool(_facebook_pending_actions(show, episode))
+
+    if step_status.get("facebook_posted", {}).get("status", "pending") in ("done", "degraded", "failed") and not forced:
+        return False
+    if (episode.get("finalization") or {}).get("state") != "finalized":
+        return False
+
+    website = step_status.get("website_published", {})
+    if website.get("status") not in ("done", "degraded"):
+        return False
+    site_zone = show_zone(show, "site_timezone")
+    website_at = _parse_site_local_at(website.get("at"), site_zone)
+    if website_at is None:
+        return False
+
+    if not forced:
+        since = _parse_site_local_at(facebook.get("since"), site_zone)
+        if since is None or website_at < since:
+            return False
+    return True
+
+
+def facebook_message(config, show, meta, title, permalink, generate_fn, now):
+    """
+    The post's text: the LinkedIn post's words when it has them, otherwise written the same way. Wording that says "Today"
+    is not reused on a later day.
+    """
+    episode_date = meta.get("ng_episode_date", "")
+    same_day = episode_date == now.astimezone(show_zone(show, "script_timezone")).date().isoformat()
+    wording = meta.get("ng_linkedin_text") or ""
+    if not wording or (not same_day and wording.startswith(linkedin_copy.OPENING_PREFIX)):
+        wording = newscast_updates.plain_from_commentary(
+            linkedin_text(config, show, meta, title, linkedin_post.tag_link(permalink), generate_fn, now, network="Facebook"))
+    sponsor = ((show.get("linkedin") or {}).get("sponsor") or {}).get("name")
+    return facebook_post.message_from_wording(wording, permalink, sponsor)
+
+
+def _fail_facebook_post(wp, config, show, episode_id, message, pending):
+    wp.update_step(episode_id, "facebook_posted", "failed", note=message[:500])
+    for action in pending:
+        wp.update_action(show["id"], action["id"], "failed")
+    notify_failure(config, show["name"], "facebook_posted", message)
+
+
+def _record_facebook_post(wp, show, episode_id, post_id, pending, adopted):
+    note = f"Already on Facebook ({post_id})." if adopted else f"Posted to Facebook ({post_id})."
+    wp.update_step(episode_id, "facebook_posted", "done", note=note)
+    try:
+        wp.update_episode_meta(episode_id, {"ng_facebook_post_id": post_id, "ng_facebook_attempt": ""})
+    except Exception:
+        logger.warning("Could not record Facebook post %s on episode %s; the step is done and the Page search prevents a repeat.", post_id, episode_id, exc_info=True)
+    for action in pending:
+        wp.update_action(show["id"], action["id"], "done")
+    logger.info("Facebook post for episode %s (%s): %s", episode_id, show["name"], note)
+
+
+def _facebook_status_message(exc):
+    """What a Facebook error means for the person reading the dashboard."""
+    if exc.code == 190:
+        return "Facebook rejected the saved connection (it expired or was revoked). Connect again with facebook_tools.py, then use Post to Facebook on the episode screen. " + str(exc)
+    if exc.code in (10, 200):
+        return "Facebook refused the post: the connection needs permission to publish to this Page. Connect again with facebook_tools.py. " + str(exc)
+    return str(exc)
+
+
+def post_episode_to_facebook(wp, facebook_record, config, show, episode, pending, now=None, generate_fn=None):
+    """Posts the episode to the show's Facebook Page, once. Never raises. Safe to run again after any failure, crash or manual re-run."""
+    episode_id = episode["id"]
+    now = now or datetime.now(timezone.utc)
+    try:
+        page_id = (show.get("facebook") or {}).get("page_id")
+        if not page_id:
+            _fail_facebook_post(wp, config, show, episode_id, "Facebook posting is on, but the show has no Facebook Page set on its setup screen.", pending)
+            return
+        page = (facebook_record or {}).get("pages", {}).get(str(page_id))
+        if not page:
+            _fail_facebook_post(wp, config, show, episode_id, f"Facebook posting is on, but the server has no connection for Page {page_id}. Run facebook_tools.py connect, then use Post to Facebook on the episode screen.", pending)
+            return
+        client = FacebookClient(page["access_token"])
+
+        step_status = episode.get("step_status") or {}
+        website_at = _parse_site_local_at(step_status.get("website_published", {}).get("at"), show_zone(show, "site_timezone"))
+        if not pending and website_at is not None and now - website_at > FACEBOOK_STALE_AFTER:
+            hours = int((now - website_at).total_seconds() // 3600)
+            _fail_facebook_post(wp, config, show, episode_id,
+                                f"Not posted: the episode went live {hours} hours ago, too late for a daily post. Use Post to Facebook on the episode screen to post it anyway.", pending)
+            return
+
+        full = wp.get_episode(episode_id)
+        meta = full.get("meta", {})
+        permalink = meta.get("ng_url_website") or ""
+        if meta.get("ng_facebook_post_id"):
+            _record_facebook_post(wp, show, episode_id, meta["ng_facebook_post_id"], pending, adopted=True)
+            return
+        if not permalink:
+            raise facebook_post.FacebookPostError("The episode has no website page address to link to.")
+
+        try:
+            existing = client.find_post(page_id, lambda post: facebook_post.post_mentions_episode(post, permalink))
+        except FacebookError as exc:
+            if meta.get("ng_facebook_attempt"):
+                # An earlier try may have posted and the Page cannot be searched now: posting again could double it.
+                _fail_facebook_post(wp, config, show, episode_id,
+                                    f"An earlier attempt may already have posted this episode, and the Page's posts could not be read to check ({exc}). Look at the Page; if the post is there, nothing more is needed.", pending)
+                return
+            if exc.transient:
+                raise
+            logger.warning("Could not search the Facebook Page for an existing post (%s); no earlier attempt is recorded, so posting.", exc)
+            existing = None
+        if existing:
+            _record_facebook_post(wp, show, episode_id, str(existing.get("id") or "(unknown id)"), pending, adopted=True)
+            return
+
+        title = meta.get("ng_meta_captivate_title") or full.get("title", {}).get("rendered", "")
+        message = facebook_message(config, show, meta, title, permalink, generate_fn, now)
+
+        wp.update_step(episode_id, "facebook_posted", "in_progress")
+        wp.update_episode_meta(episode_id, {"ng_facebook_attempt": now.isoformat()})
+        try:
+            post_id = client.create_post(page_id, message, facebook_post.tag_link(permalink))
+        except FacebookError as exc:
+            if exc.status is not None and 400 <= exc.status < 500:
+                if not exc.transient:
+                    wp.update_episode_meta(episode_id, {"ng_facebook_attempt": ""})     # Facebook said no: nothing was created
+                raise
+            raise FacebookError(f"Facebook did not confirm the post ({exc}). Check the Page: if it is there, nothing more is needed; if not, use Post to Facebook on the episode screen (it checks for an existing post first).", status=exc.status, code=exc.code) from None
+        _record_facebook_post(wp, show, episode_id, post_id, pending, adopted=False)
+    except FacebookError as exc:
+        ready = _linkedin_ready_at(show, episode)       # when the website page went live
+        if exc.transient and now - (ready or now) < timedelta(minutes=FACEBOOK_RETRY_WINDOW_MINUTES):
+            logger.warning("Facebook post for episode %s (%s) not made yet, will retry: %s", episode_id, show["name"], exc)
+            try:
+                wp.update_step(episode_id, "facebook_posted", "pending")
+            except Exception:
+                logger.warning("Could not reset the Facebook step for episode %s.", episode_id, exc_info=True)
+            return
+        logger.error("Facebook post failed for episode %s (%s): %s", episode_id, show["name"], exc)
+        _fail_facebook_post(wp, config, show, episode_id, _facebook_status_message(exc), pending)
+    except Exception as exc:
+        logger.exception("Facebook post failed for episode %s (%s)", episode_id, show["name"])
+        _fail_facebook_post(wp, config, show, episode_id, str(exc), pending)
+
+
+def warn_facebook_connection(config, facebook_record, page_id, memory=alert_memory, now=None):
+    """Tells the operator, once a day, that the show's Facebook connection is missing or its data access is about to run out."""
+    now = now if now is not None else time.time()
+    page = (facebook_record or {}).get("pages", {}).get(str(page_id or ""))
+    if not page:
+        problem = "Facebook posting is on, but the server has no connection for the show's Page. Run facebook_tools.py connect."
+    else:
+        ends = [stamp for stamp in (page.get("expires_at"), page.get("data_access_expires_at")) if stamp]
+        if not ends or min(ends) - now > linkedin_token.WARN_DAYS * 86400:
+            return
+        when = datetime.fromtimestamp(min(ends), timezone.utc).strftime("%Y-%m-%d")
+        problem = f"The Facebook connection's access runs out on {when}, and posting may stop then. Run facebook_tools.py connect again with a new token."
+    key = f"facebook-connection:{datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%d')}"
+    if memory.already_sent(key):
+        return
+    if send_notice(config, "Net Gain Studio: Facebook connection needs attention", problem):
+        try:
+            memory.mark_sent(key)
+        except OSError:
+            logger.warning("Could not record the Facebook connection alert as sent.", exc_info=True)
+
+
+def process_facebook_posts(wp, config, show, generate_fn=None, record=None):
+    """Returns True if any episode was worked on."""
+    facebook = show.get("facebook") or {}
+    if not facebook.get("enabled"):
+        return False
+    record = record if record is not None else facebook_token.load_token()
+    warn_facebook_connection(config, record, facebook.get("page_id"))
+    acted = False
+    for episode in show.get("in_flight_episodes", []) or []:
+        if not facebook_post_due(show, episode):
+            continue
+        acted = True
+        post_episode_to_facebook(wp, record, config, show, episode, _facebook_pending_actions(show, episode), generate_fn=generate_fn)
+    return acted
+
+
 def process_show(wp, client, captivate, vertex_client, config, show, kit_client=None, linkedin_client=None):
     """
     One pass over one show, in the order a finished recording travels: a replaced file settles first, then images,
@@ -2180,6 +2388,8 @@ def process_show(wp, client, captivate, vertex_client, config, show, kit_client=
     run_phase(wp, show, "Kit emails", process_kit_emails, wp, kit_client, config, show)
     run_phase(wp, show, "Kit weekly roundup", process_kit_weekly, wp, kit_client, config, show)
     run_phase(wp, show, "LinkedIn posts", process_linkedin_posts, wp, linkedin_client, config, show,
+              lambda **kwargs: anthropic_generate(client, **kwargs))
+    run_phase(wp, show, "Facebook posts", process_facebook_posts, wp, config, show,
               lambda **kwargs: anthropic_generate(client, **kwargs))
     run_phase(wp, show, "YouTube clips", process_story_clips, wp, client, config, show)
     run_phase(wp, show, "index refresh", process_index_refresh, wp, config, show)

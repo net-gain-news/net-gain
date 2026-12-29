@@ -688,6 +688,10 @@ class Net_Gain_Newscast_Page {
 		if ( get_post_meta( $show_id, 'ng_linkedin_enabled', true ) ) {
 			self::step_line( 'LinkedIn', 'linkedin_posted', $status, $urn ? 'https://www.linkedin.com/feed/update/' . rawurlencode( $urn ) . '/' : '', $pushes, 'linkedin' );
 		}
+		if ( get_post_meta( $show_id, 'ng_facebook_enabled', true ) ) {
+			$facebook_id = (string) get_post_meta( $episode_id, 'ng_facebook_post_id', true );
+			self::step_line( 'Facebook', 'facebook_posted', $status, $facebook_id ? 'https://www.facebook.com/' . rawurlencode( $facebook_id ) : '', $pushes, '' );
+		}
 
 		$script_link = 'ready' === Net_Gain_Step_Status::script_phase( $status )
 			? add_query_arg( array( 'page' => Net_Gain_Script_Review_Page::SLUG, 'episode_id' => $episode_id ), admin_url( 'admin.php' ) ) : '';
@@ -704,6 +708,9 @@ class Net_Gain_Newscast_Page {
 			}
 			if ( get_post_meta( $show_id, 'ng_linkedin_enabled', true ) ) {
 				self::trigger( $show_id, $date, 'post_linkedin', 'linkedin_posted', $status, 'LinkedIn' );
+			}
+			if ( get_post_meta( $show_id, 'ng_facebook_enabled', true ) ) {
+				self::trigger( $show_id, $date, 'post_facebook', 'facebook_posted', $status, 'Facebook' );
 			}
 			echo '</div></details>';
 		}

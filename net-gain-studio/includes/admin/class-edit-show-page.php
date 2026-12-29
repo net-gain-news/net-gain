@@ -301,11 +301,11 @@ class Net_Gain_Edit_Show_Page {
 		<?php
 		self::help( 'Added under every episode’s notes in Captivate and the podcast apps.', 'HTML is allowed: p, a, strong, em, br. The website’s show notes do not use this.' );
 
-		self::row( 'Line on LinkedIn posts', 'ng_linkedin_sponsor_line' );
+		self::row( 'Line on LinkedIn and Facebook posts', 'ng_linkedin_sponsor_line' );
 		?>
 		<input type="text" id="ng_linkedin_sponsor_line" name="ng_linkedin_sponsor_line" class="large-text" value="<?php echo esc_attr( (string) self::get( 'ng_linkedin_sponsor_line' ) ); ?>">
 		<?php
-		self::help( 'Put @ before the sponsor’s name to tag their LinkedIn page.', 'The line goes just above the hashtags. Write the name after @ exactly as in the field below. Spell K-12 the usual way; its non-breaking hyphen is added for you.' );
+		self::help( 'Put @ before the sponsor’s name to tag their LinkedIn page. Facebook shows the name without the @.', 'The line goes just above the hashtags. Write the name after @ exactly as in the field below. Spell K-12 the usual way; its non-breaking hyphen is added for you.' );
 
 		self::row( 'Sponsor’s LinkedIn page name', 'ng_linkedin_sponsor_name' );
 		?>
@@ -328,6 +328,7 @@ class Net_Gain_Edit_Show_Page {
 		self::channel_captivate();
 		self::channel_youtube( $show_id );
 		self::channel_linkedin();
+		self::channel_facebook();
 		self::channel_email( $show );
 	}
 
@@ -436,6 +437,31 @@ class Net_Gain_Edit_Show_Page {
 		<input type="text" id="ng_linkedin_hashtags" name="ng_linkedin_hashtags" class="regular-text" value="<?php echo esc_attr( implode( ' ', Net_Gain_LinkedIn_Settings::sanitize_hashtags( (string) self::get( 'ng_linkedin_hashtags', '' ) ) ) ); ?>">
 		<?php
 		self::help( 'Separated by spaces, without #. Write K12.', 'Up to two hashtags for the day’s topics are added after these, five in all; yours are never dropped for them.' );
+
+		self::table_close();
+		self::card_close();
+	}
+
+	private static function channel_facebook() {
+		$on = (bool) self::get( 'ng_facebook_enabled', false );
+		self::card_open( 'Facebook', $on ? 'On' : 'Off' );
+		self::table_open();
+
+		self::row( 'Post episodes', 'ng_facebook_enabled' );
+		?>
+		<label><input type="checkbox" id="ng_facebook_enabled" name="ng_facebook_enabled" value="1" <?php checked( $on ); ?>> Post each episode to the show’s Facebook Page</label>
+		<?php
+		$since = (string) self::get( 'ng_facebook_since' );
+		self::help(
+			'' !== $since ? 'Switched on ' . $since . ' (site time).' : 'Only episodes published after you switch it on are posted.',
+			'The post reads like the LinkedIn one, with the same hashtags and sponsor line, and links to the episode’s page. The Page’s posting key is held on the server, not here.'
+		);
+
+		self::row( 'Page ID', 'ng_facebook_page_id' );
+		?>
+		<input type="text" id="ng_facebook_page_id" name="ng_facebook_page_id" class="regular-text" value="<?php echo esc_attr( (string) self::get( 'ng_facebook_page_id' ) ); ?>">
+		<?php
+		self::help( 'Digits only, as the server’s Facebook connection lists it.', 'This is not the number in the Page’s web address.' );
 
 		self::table_close();
 		self::card_close();

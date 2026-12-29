@@ -191,6 +191,17 @@ class Net_Gain_Admin_Actions {
 		update_post_meta( $show_id, 'ng_linkedin_sponsor_name', Net_Gain_LinkedIn_Settings::sanitize_sponsor_name( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_name'] ?? '' ) ) ) );
 		update_post_meta( $show_id, 'ng_linkedin_sponsor_page_id', Net_Gain_LinkedIn_Settings::sanitize_page_id( sanitize_text_field( wp_unslash( $_POST['ng_linkedin_sponsor_page_id'] ?? '' ) ) ) );
 
+		// Post to Facebook (includes/class-facebook-settings.php): the same switch-on stamp as LinkedIn.
+		$fb_on  = ! empty( $_POST['ng_facebook_enabled'] );
+		$fb_was = (bool) get_post_meta( $show_id, 'ng_facebook_enabled', true );
+		update_post_meta( $show_id, 'ng_facebook_enabled', $fb_on );
+		if ( ! $fb_on ) {
+			update_post_meta( $show_id, 'ng_facebook_since', '' );
+		} elseif ( ! $fb_was || '' === (string) get_post_meta( $show_id, 'ng_facebook_since', true ) ) {
+			update_post_meta( $show_id, 'ng_facebook_since', current_time( 'mysql' ) );
+		}
+		update_post_meta( $show_id, 'ng_facebook_page_id', Net_Gain_Facebook_Settings::sanitize_page_id( sanitize_text_field( wp_unslash( $_POST['ng_facebook_page_id'] ?? '' ) ) ) );
+
 		if ( isset( $_POST['ng_captivate_show_id'] ) ) {
 			update_post_meta( $show_id, 'ng_captivate_show_id', sanitize_text_field( wp_unslash( $_POST['ng_captivate_show_id'] ) ) );
 		}

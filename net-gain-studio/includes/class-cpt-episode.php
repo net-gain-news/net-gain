@@ -174,6 +174,9 @@ class Net_Gain_CPT_Episode {
 			'ng_youtube_clips'             => array( 'type' => 'string', 'default' => '' ),
 			'ng_linkedin_post_urn'         => array( 'type' => 'string', 'default' => '' ),
 			'ng_linkedin_attempt'          => array( 'type' => 'string', 'default' => '' ),
+			// The Facebook post made for this episode (its id), and the moment an attempt still in progress began.
+			'ng_facebook_post_id'          => array( 'type' => 'string', 'default' => '' ),
+			'ng_facebook_attempt'          => array( 'type' => 'string', 'default' => '' ),
 			// UTC ISO8601, written by the pipeline itself before upload begins - not
 			// derived from ng_step_status's site-local timestamp (same timezone-
 			// ambiguity class as the Captivate `date` field incident).

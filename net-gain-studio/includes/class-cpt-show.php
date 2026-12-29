@@ -201,6 +201,10 @@ class Net_Gain_CPT_Show {
 			'ng_linkedin_sponsor_line'    => array( 'type' => 'string', 'default' => '' ),
 			'ng_linkedin_sponsor_name'    => array( 'type' => 'string', 'default' => '' ),
 			'ng_linkedin_sponsor_page_id' => array( 'type' => 'integer', 'default' => 0 ),
+			// Posting each episode to the show's Facebook Page (see includes/class-facebook-settings.php).
+			'ng_facebook_enabled'       => array( 'type' => 'boolean', 'default' => false ),
+			'ng_facebook_since'         => array( 'type' => 'string', 'default' => '' ),
+			'ng_facebook_page_id'       => array( 'type' => 'string', 'default' => '' ),
 			// Written only by POST /shows/{id}/index-snapshot (tick.py) - never
 			// hand-edited. Whole-snapshot replace on every successful fetch, so
 			// constituents can be added/removed in the sheet at any time with no
