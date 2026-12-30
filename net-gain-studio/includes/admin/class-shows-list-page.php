@@ -67,7 +67,8 @@ class Net_Gain_Shows_List_Page {
 								<td><?php echo esc_html( $primary ); ?></td>
 								<td>
 									<a href="<?php echo esc_url( $edit_url ); ?>">Edit</a> |
-									<a href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Episodes_List_Page::SLUG, 'show_id' => $show->ID ), admin_url( 'admin.php' ) ) ); ?>">Episodes</a>
+									<a href="<?php echo esc_url( add_query_arg( array( 'page' => Net_Gain_Episodes_List_Page::SLUG, 'show_id' => $show->ID ), admin_url( 'admin.php' ) ) ); ?>">Episodes</a> |
+									<a href="<?php echo esc_url( Net_Gain_Index_History::screen_url( $show->ID ) ); ?>">Index</a>
 								</td>
 							</tr>
 						<?php endforeach; ?>

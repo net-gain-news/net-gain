@@ -1,7 +1,7 @@
 <?php
 /**
  * Dated notes on changes to a show's index (companies added or removed, and why), written under
- * Net Gain Studio > Index History and listed at the bottom of that show's index page. Each show keeps its own.
+ * Net Gain Studio > Indexes and listed at the bottom of that show's index page. Each show keeps its own.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -92,44 +92,67 @@ class Net_Gain_Index_History {
 		return self::markup( self::entries( $show_id ), $heading, $empty );
 	}
 
-	// --- the admin screen ---------------------------------------------------------------
+	// --- the admin screens --------------------------------------------------------------
+	// A list of every show, then one screen per show. Each show's index has its own figures and its own notes.
 
 	public static function add_menu() {
-		add_submenu_page( 'net-gain-studio', 'Index History', 'Index History', self::CAPABILITY, self::MENU_SLUG, array( __CLASS__, 'render' ) );
+		add_submenu_page( 'net-gain-studio', 'Indexes', 'Indexes', self::CAPABILITY, self::MENU_SLUG, array( __CLASS__, 'render' ) );
 	}
 
-	/** Shows that have an index sheet, or notes left from when they had one. */
-	private static function shows() {
-		return array_values( array_filter(
-			get_posts( array( 'post_type' => 'ng_show', 'post_status' => 'publish', 'posts_per_page' => -1, 'orderby' => 'title', 'order' => 'ASC' ) ),
-			function ( $show ) {
-				return get_post_meta( $show->ID, 'ng_index_sheet_url', true ) || self::entries( $show->ID );
-			}
-		) );
+	public static function screen_url( $show_id = 0, array $more = array() ) {
+		$args = array( 'page' => self::MENU_SLUG ) + ( $show_id ? array( 'show' => $show_id ) : array() ) + $more;
+		return add_query_arg( $args, admin_url( 'admin.php' ) );
 	}
 
-	private static function screen_url( $show_id, array $more = array() ) {
-		return add_query_arg( array_merge( array( 'page' => self::MENU_SLUG, 'show' => $show_id ), $more ), admin_url( 'admin.php' ) );
+	private static function settings_url( $show_id ) {
+		return add_query_arg( array( 'page' => Net_Gain_Admin_Menu::EDIT_SLUG, 'show_id' => $show_id ), admin_url( 'admin.php' ) );
+	}
+
+	/** The address of the show's public index page, or '' when the show has no page for it. */
+	private static function page_url( $show ) {
+		$page = get_page_by_path( $show->post_name . '/index' );
+		return $page && 'publish' === $page->post_status ? get_permalink( $page ) : '';
 	}
 
 	public static function render() {
 		if ( ! current_user_can( self::CAPABILITY ) ) {
 			return;
 		}
-		$shows = self::shows();
-		echo '<div class="wrap"><h1>Index History</h1>';
-		if ( ! $shows ) {
-			echo '<p>No show has an index yet.</p></div>';
-			return;
+		$show = isset( $_GET['show'] ) ? get_post( absint( $_GET['show'] ) ) : null;
+		echo '<div class="wrap">';
+		if ( $show && 'ng_show' === $show->post_type ) {
+			self::render_show( $show );
+		} else {
+			self::render_list();
 		}
+		echo '</div>';
+	}
 
-		$wanted = isset( $_GET['show'] ) ? absint( $_GET['show'] ) : 0;
-		$show   = $shows[0];
-		foreach ( $shows as $candidate ) {
-			if ( $candidate->ID === $wanted ) {
-				$show = $candidate;
+	private static function render_list() {
+		echo '<h1>Indexes</h1><p>Each show can have its own index, with its own companies, figures and history notes.</p>';
+		$shows = get_posts( array( 'post_type' => 'ng_show', 'post_status' => 'publish', 'posts_per_page' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
+		echo '<table class="widefat striped" style="max-width:1000px"><thead><tr><th>Show</th><th>Index page</th><th>Companies</th><th>Figures as of</th><th>History notes</th><th></th></tr></thead><tbody>';
+		foreach ( $shows as $show ) {
+			$sheet    = get_post_meta( $show->ID, 'ng_index_sheet_url', true );
+			$snapshot = get_post_meta( $show->ID, 'ng_index_snapshot', true );
+			$as_of    = is_array( $snapshot ) && ! empty( $snapshot['as_of'] ) ? strtotime( $snapshot['as_of'] ) : false;
+			$url      = self::page_url( $show );
+			echo '<tr><td><strong><a href="' . esc_url( self::screen_url( $show->ID ) ) . '">' . esc_html( get_the_title( $show ) ) . '</a></strong></td>';
+			if ( ! $sheet ) {
+				echo '<td>No index yet</td>';
+			} else {
+				echo '<td>' . ( $url ? '<a href="' . esc_url( $url ) . '" target="_blank">View</a>' : 'No page yet' ) . '</td>';
 			}
+			echo '<td>' . esc_html( is_array( $snapshot ) && ! empty( $snapshot['constituent_count'] ) ? (string) (int) $snapshot['constituent_count'] : '—' ) . '</td>';
+			echo '<td>' . esc_html( $as_of ? wp_date( 'M j, Y', $as_of ) : '—' ) . '</td>';
+			echo '<td>' . count( self::entries( $show->ID ) ) . '</td>';
+			echo '<td><a class="button button-small" href="' . esc_url( self::screen_url( $show->ID ) ) . '">History notes</a> ';
+			echo '<a class="button button-small" href="' . esc_url( self::settings_url( $show->ID ) ) . '">Show settings</a></td></tr>';
 		}
+		echo '</tbody></table>';
+	}
+
+	private static function render_show( $show ) {
 		$entries = self::entries( $show->ID );
 		$editing = isset( $_GET['edit'] ) ? self::find( $entries, sanitize_key( wp_unslash( $_GET['edit'] ) ) ) : null;
 		$done    = isset( $_GET['done'] ) ? sanitize_key( wp_unslash( $_GET['done'] ) ) : '';
@@ -138,20 +161,20 @@ class Net_Gain_Index_History {
 			'deleted' => array( 'success', 'Deleted.' ),
 			'empty'   => array( 'error', 'Nothing was saved: a note needs a date and some text.' ),
 		);
+
+		echo '<p><a href="' . esc_url( self::screen_url() ) . '">&larr; All indexes</a></p>';
+		echo '<h1>' . esc_html( get_the_title( $show ) ) . ': index history</h1>';
 		if ( isset( $notices[ $done ] ) ) {
 			echo '<div class="notice notice-' . esc_attr( $notices[ $done ][0] ) . '"><p>' . esc_html( $notices[ $done ][1] ) . '</p></div>';
 		}
 
-		if ( count( $shows ) > 1 ) {
-			echo '<p>';
-			foreach ( $shows as $candidate ) {
-				echo '<a class="button' . ( $candidate->ID === $show->ID ? ' button-primary' : '' ) . '" href="' . esc_url( self::screen_url( $candidate->ID ) ) . '">' . esc_html( get_the_title( $candidate ) ) . '</a> ';
-			}
-			echo '</p>';
+		if ( ! get_post_meta( $show->ID, 'ng_index_sheet_url', true ) && ! $entries ) {
+			echo '<p>This show has no index yet. To give it one, paste the link to its Google Sheet under <a href="' . esc_url( self::settings_url( $show->ID ) ) . '">the show’s settings</a>.</p>';
+			return;
 		}
-
-		echo '<p>Notes for <strong>' . esc_html( get_the_title( $show ) ) . '</strong>. They are public: visitors see them at the bottom of the '
-			. '<a href="' . esc_url( home_url( '/' . $show->post_name . '/index/' ) ) . '" target="_blank">index page</a>, under a fold that starts closed, newest first.</p>';
+		$url = self::page_url( $show );
+		echo '<p>These notes are public and belong to this show only. Visitors see them, newest first, under a closed fold at the bottom of '
+			. ( $url ? '<a href="' . esc_url( $url ) . '" target="_blank">its index page</a>.' : 'its index page. <strong>This show has no index page yet.</strong>' ) . '</p>';
 
 		echo '<h2>' . ( $editing ? 'Edit note' : 'Add a note' ) . '</h2>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="max-width:760px">';
@@ -171,7 +194,7 @@ class Net_Gain_Index_History {
 
 		echo '<h2>Published notes</h2>';
 		if ( ! $entries ) {
-			echo '<p>None yet.</p></div>';
+			echo '<p>None yet.</p>';
 			return;
 		}
 		echo '<table class="widefat striped" style="max-width:900px"><thead><tr><th style="width:110px">Date</th><th>Note</th><th style="width:150px"></th></tr></thead><tbody>';
@@ -185,7 +208,7 @@ class Net_Gain_Index_History {
 			echo '<input type="hidden" name="entry" value="' . esc_attr( $e['id'] ) . '">';
 			echo '<button type="submit" class="button button-small button-link-delete">Delete</button></form></td></tr>';
 		}
-		echo '</tbody></table></div>';
+		echo '</tbody></table>';
 	}
 
 	/** The show a submitted form is for, after checking who sent it. */

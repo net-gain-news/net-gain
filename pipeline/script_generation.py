@@ -102,7 +102,7 @@ def build_system_prompt(guidelines_text, show_name, snapshot_label):
         "a recent episode or is generally well-known. Only name a previously "
         "mentioned company in today's market commentary if it has genuine, "
         "current news dated today or a same-day stock price move meeting the "
-        "thresholds above.\n"
+        "thresholds in the editorial guidelines.\n"
         "- Where a recent episode shows your own original draft alongside the "
         "host's actual final version, that pairing is deliberate: the final "
         "reflects the host's real editorial judgment overriding your draft. "
@@ -111,7 +111,8 @@ def build_system_prompt(guidelines_text, show_name, snapshot_label):
         "- Stock markets now trade nearly around the clock. Never say that a market, "
         "an index or a share price \"closed\", and never refer to a \"market close\" "
         "or \"closing\" price. Report a move as the day's move (rose, fell, gained, "
-        f"lost), and where a time is needed say \"as of {snapshot_label}\".\n"
+        f"lost). Where a time is needed, use the wording the editorial guidelines give; if they give none, say "
+        f"\"as of {snapshot_label}\".\n"
         f"- {K12_PROMPT_RULE}\n"
         + (f"- {retired_ticker_prompt_rule()}\n" if retired_ticker_prompt_rule() else "")
         + "- You are drafting from published sources and have contacted nobody. Never write that this show, \"we\" or "
@@ -126,60 +127,41 @@ def build_system_prompt(guidelines_text, show_name, snapshot_label):
 
 def build_index_summary(index_snapshot, index_last_refresh_date, episode_date, snapshot_label):
     """
-    Formats a show's index snapshot (edtech_index.py's own shape, as stored
-    in ng_index_snapshot) as short plain prose - deliberately never a table
-    and never the full constituent list or its position weights, only the
-    movers that actually clear the show's own guideline thresholds (a single
-    company >10%, or a move shifting the total index >1%). The guidelines
-    document already states that rule; this just gives the model real
-    numbers to check it against instead of guessing from memory.
+    The day's index figures as plain facts, or None. Which of them to report, and how to word it, is for the
+    show's editorial guidelines, so this sets no thresholds and writes no sentences for the script. The index's
+    dollar value is not passed on: it is not reported.
 
-    Returns None (section omitted entirely) if there's no snapshot, or its
-    last-refresh date isn't episode_date - a snapshot from a prior day must
-    never be handed to the model as if it were today's, given script
-    generation's target_time can run close to the show's daily market snapshot.
+    Returns None without a snapshot refreshed on the episode's own date - stale figures must never be given as
+    today's (e.g. a sheet that has been failing to refresh).
     """
     if not index_snapshot or index_last_refresh_date != episode_date:
         return None
 
-    total = index_snapshot.get("total_index_value")
     daily_pct = index_snapshot.get("daily_change_percent")
-    if total is None or daily_pct is None:
+    if daily_pct is None:
         return None
 
-    direction = "up" if daily_pct >= 0 else "down"
     constituents = index_snapshot.get("constituents") or []
-    movers = sorted(
-        (
-            c for c in constituents
-            if c.get("day_change_percent") is not None and abs(c["day_change_percent"]) > 10
-        ),
+    facts = [
+        f"Figures as of {snapshot_label} today.",
+        f"Index move on the day: {daily_pct:+.1f}%.",
+    ]
+    ytd = index_snapshot.get("ytd_change_percent")
+    if ytd is not None:
+        facts.append(f"Index move so far this year: {ytd:+.1f}%.")
+    if constituents:
+        facts.append(f"Companies in the index: {len(constituents)}.")
+    moves = sorted(
+        (c for c in constituents if c.get("day_change_percent") is not None),
         key=lambda c: abs(c["day_change_percent"]),
         reverse=True,
     )
+    if moves:
+        facts.append("Each company's move on the day, largest first: " + "; ".join(
+            f"{c.get('company', '')} ({c.get('ticker', '')}) {c['day_change_percent']:+.1f}%" for c in moves
+        ) + ".")
 
-    if movers:
-        mover_text = ", ".join(
-            f"{c['company']} ({c['ticker']}), "
-            f"{'+' if c['day_change_percent'] >= 0 else ''}{c['day_change_percent']:.1f}%"
-            for c in movers
-        )
-        move_summary = f"Notable move{'s' if len(movers) > 1 else ''}: {mover_text}."
-    elif abs(daily_pct) > 1:
-        move_summary = (
-            "No single constituent moved more than 10%, but the day's overall "
-            "move shifted the total index by more than 1%."
-        )
-    else:
-        move_summary = (
-            "No constituent moved more than 10% individually, and no move "
-            "shifted the total index by more than 1%."
-        )
-
-    return (
-        f"As of {snapshot_label} today the index stood at ${total:,.2f}, {direction} {abs(daily_pct):.1f}% "
-        f"on the day. {move_summary}"
-    )
+    return "\n".join(facts)
 
 
 def build_user_message(episode_date, recent_context, index_summary=None):
@@ -205,12 +187,10 @@ def build_user_message(episode_date, recent_context, index_summary=None):
 
     if index_summary:
         index_block = (
-            "Today's real index data - use these exact figures, and do not "
-            "substitute any other numbers, companies, or tickers. This is reference "
-            "data for your own judgment, not spoken-word script text - write the "
-            "markets paragraph in your own natural phrasing per the guidelines above; "
-            "never read this sentence aloud or lift its wording into the script "
-            f"verbatim or near-verbatim: {index_summary}\n\n"
+            "Today's index data. Use these exact figures and do not substitute any other numbers, companies or "
+            "tickers. This is reference data only: what to report from it, and how to word it, come from the "
+            "editorial guidelines. Report nothing from it that the guidelines do not ask for.\n"
+            f"{index_summary}\n\n"
         )
     else:
         index_block = ""

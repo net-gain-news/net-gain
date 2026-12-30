@@ -163,6 +163,18 @@ class Net_Gain_Edit_Show_Page {
 			'Pick the time zone the time is tied to, not where the anchor is: for a show that waits for the US markets, choose New York and enter Eastern time. Daylight saving is followed automatically. Recording days and episode dates are read in this zone too.'
 		);
 
+		self::row( 'Index sheet', 'ng_index_sheet_url' );
+		?>
+		<input type="text" id="ng_index_sheet_url" name="ng_index_sheet_url" class="large-text" value="<?php echo esc_attr( self::get( 'ng_index_sheet_url' ) ); ?>">
+		<?php
+		self::help(
+			'The link to the Google Sheet that lists this show’s index companies. Leave empty for a show with no index.',
+			'The sheet must be viewable by anyone with the link, and laid out like an existing index sheet: totals in rows 2 and 3, column headings in row 5, one company per row below.'
+		);
+		if ( $show ) {
+			printf( '<p><a href="%s">Write this index’s history notes</a></p>', esc_url( Net_Gain_Index_History::screen_url( $show->ID ) ) );
+		}
+
 		$snapshot_time = Net_Gain_Index_Schedule::sanitize_time( $is_new ? '' : self::get( 'ng_index_snapshot_time' ) );
 		$snapshot_zone = Net_Gain_Index_Schedule::sanitize_zone( $is_new ? '' : self::get( 'ng_index_snapshot_timezone' ) );
 		self::row( 'Market snapshot time', 'ng_index_snapshot_time' );

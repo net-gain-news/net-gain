@@ -293,7 +293,7 @@ class Net_Gain_Site_Wording {
 					'index_about_first'   => array( 'About the index: first paragraph', 'text', 'The Net Gain Edtech Index is a proprietary, unmanaged equal-weighted portfolio of publicly traded companies with significant exposure to the education technology sector. It is intended as an editorial reference tool to illustrate sector-wide trends, not as a financial product or investment vehicle.', '' ),
 					'index_about_second'  => array( 'About the index: second paragraph', 'text', 'Constituents are reviewed quarterly based on revenue exposure to the edtech sector, market capitalization, and liquidity, and may change over time. Companies may be acquired, delisted or otherwise exit the market between quarterly rebalances.', '' ),
 					'index_about_third'   => array( 'About the index: last line', 'rich', 'Index performance is reviewed daily on <a href="/edtech/">Net Gain Edtech</a>.', '' ),
-					'index_history_heading' => array( 'History at the bottom: heading', 'text', 'Index History', 'The notes themselves are written under Net Gain Studio > Index History.' ),
+					'index_history_heading' => array( 'History at the bottom: heading', 'text', 'Index History', 'The notes themselves are written under Net Gain Studio > Indexes.' ),
 					'index_history_empty'   => array( 'History at the bottom: shown while there are no notes', 'text', 'No changes have been recorded yet.', '' ),
 				),
 			),

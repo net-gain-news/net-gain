@@ -88,7 +88,7 @@ class PromptBuildingTests(unittest.TestCase):
     def test_no_closing_price_wording_reaches_the_writer(self):
         snapshot = {"total_index_value": 4800.0, "daily_change_percent": -0.7, "constituents": []}
         summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
-        self.assertIn("As of 4p ET today the index stood at $4,800.00, down 0.7%", summary)
+        self.assertIn("Index move on the day: -0.7%.", summary)
         self.assertNotIn("clos", summary)
         self.assertIn('say "as of 4:10p ET"', build_system_prompt("g", "Show", "4:10p ET"))
 
@@ -144,30 +144,31 @@ class BuildIndexSummaryTests(unittest.TestCase):
         snapshot = self._snapshot()
         self.assertIsNone(build_index_summary(snapshot, "2026-09-06", "2026-09-07", "4p ET"))
 
-    def test_quiet_day_names_no_companies(self):
-        snapshot = self._snapshot(daily_pct=0.3, constituents=[
-            {"company": "Chegg", "ticker": "CHGG", "day_change_percent": 2.0},
-        ])
+    def test_gives_figures_without_the_dollar_value(self):
+        snapshot = self._snapshot(total=49704.3, daily_pct=-0.59)
         summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
-        self.assertIn("No constituent moved more than 10%", summary)
-        self.assertNotIn("Chegg", summary)
+        self.assertIn("Figures as of 4p ET today.", summary)
+        self.assertIn("-0.6%", summary)
+        self.assertNotIn("$", summary)
+        self.assertNotIn("49", summary)
 
-    def test_names_a_real_mover_over_threshold(self):
-        snapshot = self._snapshot(daily_pct=2.1, constituents=[
-            {"company": "IDP Education", "ticker": "IEL", "day_change_percent": 20.0},
+    def test_lists_every_company_largest_move_first_without_thresholds(self):
+        snapshot = self._snapshot(constituents=[
             {"company": "Chegg", "ticker": "CHGG", "day_change_percent": 3.0},
+            {"company": "IDP Education", "ticker": "IEL", "day_change_percent": -20.0},
+            {"company": "No Price", "ticker": "NOP", "day_change_percent": None},
         ])
         summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
-        self.assertIn("IDP Education (IEL), +20.0%", summary)
-        self.assertNotIn("Chegg", summary)
+        self.assertIn("Companies in the index: 3.", summary)
+        self.assertIn("IDP Education (IEL) -20.0%; Chegg (CHGG) +3.0%.", summary)
+        self.assertNotIn("10%", summary)
+        self.assertNotIn("No Price", summary)
 
-    def test_index_wide_shift_without_a_single_mover(self):
-        snapshot = self._snapshot(daily_pct=1.5, constituents=[
-            {"company": "Chegg", "ticker": "CHGG", "day_change_percent": 4.0},
-        ])
-        summary = build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET")
-        self.assertIn("shifted the total index by more than 1%", summary)
-        self.assertNotIn("Chegg", summary)
+    def test_year_to_date_only_when_known(self):
+        snapshot = self._snapshot()
+        self.assertNotIn("this year", build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET"))
+        snapshot["ytd_change_percent"] = -13.71
+        self.assertIn("-13.7%", build_index_summary(snapshot, "2026-09-07", "2026-09-07", "4p ET"))
 
 
 class GenerateScriptForShowTests(unittest.TestCase):
