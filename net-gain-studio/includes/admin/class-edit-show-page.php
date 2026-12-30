@@ -169,7 +169,7 @@ class Net_Gain_Edit_Show_Page {
 		<?php
 		self::help(
 			'The link to the Google Sheet that lists this show’s index companies. Leave empty for a show with no index.',
-			'The sheet must be viewable by anyone with the link, and laid out like an existing index sheet: totals in rows 2 and 3, column headings in row 5, one company per row below.'
+			'The sheet must be viewable by anyone with the link, and laid out like an existing index sheet: column headings in row 5 and one company per row below. The index’s daily and year-to-date moves are averaged from those rows.'
 		);
 		if ( $show ) {
 			printf( '<p><a href="%s">Write this index’s history notes</a></p>', esc_url( Net_Gain_Index_History::screen_url( $show->ID ) ) );

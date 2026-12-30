@@ -12,9 +12,10 @@ process_index_refresh() (tick.py) is written to keep serving the last good
 snapshot rather than blank the page, and to log/notify loudly rather than
 fail silently.
 
-All market-data math (live price, day change, YTD change, position value)
-stays in the sheet itself (GOOGLEFINANCE formulas the user maintains) - this
-module only parses what the sheet already computed. It never assumes a
+Each company's market-data math (live price, day change, YTD change, position
+value) stays in the sheet itself (GOOGLEFINANCE formulas the user maintains).
+The index's own day and year-to-date moves are averaged here from those company
+rows, not taken from the sheet's summary cells. This module never assumes a
 fixed row count or a fixed set of tickers: the constituent list is read
 fresh and returned whole on every call, so tickers can be added or removed
 in the sheet at any time with no code change needed here.
@@ -167,11 +168,12 @@ def fetch_index_snapshot(sheet_url, timeout=30):
 
     # Row 2 (index 1): Baseline Allocation / Daily Index Change ($).
     # Row 3 (index 2): Total Index Value / Daily Index Change (%).
+    # The sheet's own percentage (E3) is deliberately not read: see daily_change_percent below.
     total_index_value = _parse_money(cell(2, 1))
     daily_change_dollar = _parse_money(cell(1, 4))
-    daily_change_percent = _parse_percent(cell(2, 4))
 
     constituents = []
+    day_values = []
     ytd_values = []
     for row in rows[HEADER_ROW_INDEX + 1:]:
         if not row or not row[0].strip():
@@ -191,6 +193,10 @@ def fetch_index_snapshot(sheet_url, timeout=30):
         if ytd_change_val is not None:
             ytd_values.append(ytd_change_val)
 
+        day_change_val = _parse_percent(day_change)
+        if day_change_val is not None:
+            day_values.append(day_change_val)
+
         constituents.append({
             "ticker": ticker,
             "exchange": exchange.strip(),
@@ -198,7 +204,7 @@ def fetch_index_snapshot(sheet_url, timeout=30):
             "country": country.strip(),
             "segment": segment.strip(),
             "price": _parse_money(price),
-            "day_change_percent": _parse_percent(day_change),
+            "day_change_percent": day_change_val,
             "position_value": _parse_money(position_value),
             "ytd_change_percent": ytd_change_val,
         })
@@ -209,12 +215,10 @@ def fetch_index_snapshot(sheet_url, timeout=30):
             "an empty index rather than wipe out a real one."
         )
 
-    # Equal-weighted portfolio YTD, computed here rather than read from a
-    # fixed header cell (the sheet has no reliable single cell for this) -
-    # the mathematically correct aggregate for a sheet where every position
-    # starts at the same $1,000 allocation, and it self-adjusts as
-    # constituents are added/removed since it's just an average of whatever
-    # rows are actually present this run.
+    # Equal-weighted portfolio: the day's move and the move so far this year are each the plain average of the company
+    # rows, computed here rather than read from the sheet's summary cells. A summary formula that misses rows or does
+    # the sum wrong (which happened) then cannot reach the site, and rows can be added or removed freely.
+    daily_change_percent = round(sum(day_values) / len(day_values), 4) if day_values else None
     ytd_change_percent = round(sum(ytd_values) / len(ytd_values), 4) if ytd_values else None
 
     logger.info(
