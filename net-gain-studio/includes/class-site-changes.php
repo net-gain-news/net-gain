@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Net_Gain_Site_Changes {
 
 	const OPTION = 'ng_site_changed_at';
-	const META   = array( 'ng_page_content', 'ng_page_wording', 'ng_image_square_id', 'ng_image_1200x630_id', 'cover_image_id' );
+	const META   = array( 'ng_page_content', 'ng_page_wording', 'ng_image_square_id', 'ng_image_1200x630_id', 'cover_image_id', 'ng_index_history' );
 
 	public static function register() {
 		add_action( 'save_post_page', array( __CLASS__, 'touch' ) );
